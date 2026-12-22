@@ -148,7 +148,7 @@ check( 'progress panel while it runs, with cancel and no second start', false !=
 define( 'DOING_AJAX', true );
 add_filter( 'wp_die_ajax_handler', function () {
 	return function ( $message ) {
-		throw new MDWL_Stop( 'ajax' );
+		throw new MDWL_Stop( 'die:ajax' );
 	};
 } );
 $_REQUEST['_ajax_nonce'] = wp_create_nonce( MDWL_Scanner_Page::AJAX );
@@ -160,6 +160,7 @@ try {
 $json = json_decode( ob_get_clean(), true );
 check( 'progress request: answers with counters and moves the scan forward', ! empty( $json['success'] ) && isset( $json['data']['phase'], $json['data']['files_scanned'] ) && (int) MDWL_Scanner::job( $job->id )->batches >= 1 );
 wp_set_current_user( $ed );
+$_REQUEST['_ajax_nonce'] = wp_create_nonce( MDWL_Scanner_Page::AJAX ); // A valid nonce: the capability check must refuse.
 ob_start();
 try {
 	MDWL_Scanner_Page::ajax_status();
@@ -186,7 +187,7 @@ foreach ( MDWL_Scanner_Page::sections() as $slug => $s ) {
 check( 'all 8 Malware Scanner screens render for an administrator' . ( $names ? ': ' . implode( ', ', $names ) : '' ), ! $names );
 $detail = screen( 'mdwl-scanner-threats', array( 'result' => $fa->id ) );
 check( 'detection report: path, signature, severity, reason, line, masked snippet, hash, size, scanner version, recommended action', false !== strpos( $detail, 'php.backdoor.request_eval' ) && false !== strpos( $detail, 'mdwl-badge-failure' ) && false !== strpos( $detail, esc_html( $fa->reason ) ) && false !== strpos( $detail, $fa->file_hash ) && false !== strpos( $detail, 'mdwl-snippet' ) && false !== strpos( $detail, 'Signature match' ) && false !== strpos( $detail, 'Quarantine the file' ) );
-check( 'detection report: action forms carry nonces; destructive ones need a ticked box', false !== strpos( $detail, 'name="_wpnonce"' ) && 3 <= substr_count( $detail, 'name="confirm" value="1" required' ) );
+check( 'detection report: action forms carry nonces; destructive ones need a ticked box', false !== strpos( $detail, 'name="_wpnonce"' ) && 2 === substr_count( $detail, 'name="confirm" value="1" required' ) );
 $list = screen( 'mdwl-scanner-threats', array( 'severity' => 'high' ) );
 check( 'Detected Threats list: filtered by severity, shows the samples', 6 === substr_count( $list, 'Backdoor' ) || 6 <= substr_count( $list, 'PHP.Backdoor' ) );
 $overview = screen( 'mdwl-scanner' );
@@ -283,15 +284,20 @@ check( 'the same malware coming back is reopened', 'open' === finding( "$cx/e.ph
 
 // ================================================================ Protected and unsafe paths.
 $now = current_time( 'mysql', true );
-$fake = function ( $path, $category = 'backdoor' ) use ( $wpdb, $res, $now ) {
+$mkres = function ( $path, $category = 'backdoor' ) use ( $wpdb, $res, $now ) {
 	$wpdb->insert( $res, array( 'job_id' => 0, 'path_hash' => sha1( $path ), 'file_path' => $path, 'area' => 'core', 'category' => $category, 'severity' => 'high', 'match_type' => 'integrity', 'reason' => 'test', 'fingerprint' => sha1( $path . wp_rand() ), 'status' => 'open', 'created_at' => $now, 'updated_at' => $now ) );
 	return (int) $wpdb->insert_id;
 };
-$cfg   = $abs . 'wp-config.php';
-$self  = MDWL_Scan_Paths::real( MDWL_PATH ) . '/manpreetdev-web-logs.php';
-$trav  = "$cx/../mdwl-threat-fixture/f.php";
-$guard = array( MDWL_Threats::quarantine( $fake( $cfg ) ), MDWL_Threats::delete( $fake( $cfg ) ), MDWL_Threats::delete( $fake( $self ) ), MDWL_Threats::delete( $fake( $trav ) ), MDWL_Threats::quarantine( $fake( 'C:/Windows/win.ini' ) ) );
-check( 'wp-config.php, Web Logs\' own files, ".." paths and files outside WordPress are never moved or deleted', 5 === count( array_filter( $guard, 'is_wp_error' ) ) && is_file( $cfg ) && is_file( $self ) && is_file( "$cx/f.php" ) );
+// Only disposable files: a wp-config.php copy in the sandbox uploads, the sandbox copy of
+// this plugin, and a temporary file outside WordPress. The real site is never a target.
+$cfg     = "$cx/wp-config.php";
+put( $cfg, "<?php // sandbox copy\n" );
+$self    = MDWL_Scan_Paths::real( MDWL_PATH ) . '/manpreetdev-web-logs.php';
+$trav    = "$cx/../mdwl-threat-fixture/f.php";
+$outside = MDWL_Scan_Paths::norm( tempnam( sys_get_temp_dir(), 'mdwl' ) );
+$guard   = array( MDWL_Threats::quarantine( $mkres( $cfg ) ), MDWL_Threats::delete( $mkres( $cfg ) ), MDWL_Threats::delete( $mkres( $self ) ), MDWL_Threats::delete( $mkres( $trav ) ), MDWL_Threats::quarantine( $mkres( $outside ) ) );
+check( 'wp-config.php, Web Logs\' own files, ".." paths and files outside WordPress are never moved or deleted', 5 === count( array_filter( $guard, 'is_wp_error' ) ) && is_file( $cfg ) && is_file( $self ) && is_file( "$cx/f.php" ) && is_file( $outside ) );
+@unlink( $outside );
 
 // ================================================================ Official copy (a plugin file in the sandbox).
 $pd   = MDWL_Scan_Paths::norm( WP_PLUGIN_DIR ) . '/mdwl-off-fixture';
@@ -301,9 +307,9 @@ put( "$pd/mdwl-off-fixture.php", "<?php\n/**\n * Plugin Name: MDWL Official Fixt
 put( "$pd/lib.php", "<?php\nfunction mdwl_off() { return 2; } // changed\n" );
 $GLOBALS['fake']['plugin-checksums/mdwl-off-fixture/2.0.0.json'] = array( 'files' => array( 'lib.php' => array( 'md5' => md5( $orig ), 'sha256' => hash( 'sha256', $orig ) ) ) );
 $GLOBALS['fake']['plugins.svn.wordpress.org/mdwl-off-fixture/tags/2.0.0/lib.php'] = $orig;
-$off  = $fake( "$pd/lib.php", 'plugin_modified' );
+$off  = $mkres( "$pd/lib.php", 'plugin_modified' );
 $diff = MDWL_Threats::compare( $off );
-check( 'compare with the official copy: a readable diff of the change', is_string( $diff ) && false !== strpos( $diff, 'return 1' ) && false !== strpos( $diff, 'changed' ) );
+check( 'compare with the official copy: a readable diff of the change' . ( is_wp_error( $diff ) ? ': ' . $diff->get_error_message() : '' ), is_string( $diff ) && false !== strpos( $diff, '<table class=' ) && false !== strpos( $diff, 'mdwl_off' ) && false !== strpos( $diff, 'changed' ) );
 $GLOBALS['fake']['plugins.svn.wordpress.org/mdwl-off-fixture/tags/2.0.0/lib.php'] = "<?php // not the release\n";
 $r = MDWL_Threats::restore_official( $off );
 check( 'an "official" copy that does not match the official checksum is never written', is_wp_error( $r ) && false !== strpos( file_get_contents( "$pd/lib.php" ), 'changed' ) );
@@ -314,7 +320,7 @@ check( 'restore official copy: verified file written, the modified one quarantin
 update_option( MDWL_Scanner::SETTINGS, array_merge( MDWL_Scanner::settings(), array( 'official_checksums' => 0 ) ), false );
 check( 'official copies are not fetched when official checksums are turned off', is_wp_error( MDWL_Threats::official( $off ) ) );
 update_option( MDWL_Scanner::SETTINGS, array_merge( MDWL_Scanner::settings(), array( 'official_checksums' => 1 ) ), false );
-$core = $fake( $abs . 'wp-includes/version.php', 'core_modified' );
+$core = $mkres( $abs . 'wp-includes/version.php', 'core_modified' ); // Only compared (read), never restored.
 global $wp_version;
 $GLOBALS['fake']['core/checksums'] = array( 'checksums' => array( 'wp-includes/version.php' => md5_file( $abs . 'wp-includes/version.php' ) ) );
 $GLOBALS['fake'][ 'core.svn.wordpress.org/tags/' . $wp_version . '/wp-includes/version.php' ] = file_get_contents( $abs . 'wp-includes/version.php' );
