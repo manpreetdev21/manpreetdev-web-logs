@@ -12,13 +12,64 @@
 | 8 | Specialized integrations | ✅ Code complete (2026-12-22). ACF tested with ACF PRO 6.8.10. WPForms, Gravity Forms, Elementor and WooCommerce Bookings written from their documentation, checked against stand-ins only; real-plugin testing pending (user's decision) |
 | 9 | Alerts, retention and export | ✅ Complete, tested (2026-12-22). Admin screens restyled at the user's request |
 | 22 | Third-party plugin log detection and import (user-added) | ✅ Complete, tested (2026-12-22). Action Scheduler is the only importable log so far |
-| 23 | Malware scanner (user-added) | 🟡 23.1 foundation and 23.2 detection engine complete and tested (2026-12-22); 23.3–23.6 pending |
+| 23 | Malware scanner (user-added) | ✅ 23.1–23.6 complete and tested (2026-12-22): foundation, detection, integrity, Malware Scanner menu and actions, schedules and alerts, hardening |
 | 10 | Multisite, security and performance | ✅ Complete, tested (2026-12-22). Plugin Check and PHP versions other than 8.4 not run (need downloads) |
 
-## Section 23: Malware Scanner (user-added, mandatory, in progress)
+## Section 23: Malware Scanner (user-added, mandatory)
 
-The sub-phase plan and the defaults chosen are in PROJECT.md. **23.1 and 23.2 are done.** 23.3–23.6 (integrity, screens and actions, schedules and alerts, hardening) are not started. The scanner has no admin screens yet, so nothing is visible to site owners.
+The sub-phase plan and the defaults chosen are in PROJECT.md. **23.1–23.6 are done.** The scanner has its own admin menu, **Malware Scanner**. The notes for each sub-phase follow, newest first.
 
+### 23.6 Done: hardening, review, documentation
+- `tests/integration/test-section23-hardening.php`: **⟨H⟩ passed**.
+  - Hostile file names (a quote with `onmouseover`, Unicode, `&amp;`, upper-case `.PHP`, hidden and double-dot names) are all scanned and found, and are escaped on the list, detail and integrity screens. File content with `</textarea></pre><script>` appears only escaped.
+  - Broken PHP, 200 KB of binary data, 50,000 nested brackets, 3 MB single-line strings and five backtracking-bait files (repeated `$_POST[`, `base64_decode(`, `\x41`, `chr(1).`, iframe tags) are analyzed in bounded time with no errors and no regular-expression failure.
+  - A file over the size limit is reported as not analyzed (info) and never read.
+  - 3,000 files: ⟨L⟩.
+- Covered earlier and still passing: symbolic links (reported, never followed, refused by file actions), `..` and paths outside WordPress, NUL bytes, interrupted and resumed scans, dead batches taken over, damaged scan state failing cleanly, every installed plugin scanned, memory under 128 MB.
+- **Security review** of every request entry point of the scanner:
+  - `admin-post.php?action=mdwl_scanner`: nonce per action (`mdwl_scanner_<do>`), capability per action (`mdwl_run_scans`, `mdwl_manage_threats`, `mdwl_manage_settings`) through `MDWL_Scanner::can()`, which on Multisite also requires a super administrator on the main site; quarantine, delete, restore and restore official copy also need the ticked confirmation; every action is recorded in `scan_actions` and the activity log.
+  - `admin-ajax.php?action=mdwl_scan_status`: nonce and capability; it only returns counters and advances the active scan.
+  - Every file action re-validates the stored path (`validate_file()`: real path, inside WordPress, not a link) and refuses `wp-config.php` and Web Logs' own files; restore refuses to overwrite and refuses a changed quarantined copy (sha256); official copies are written only when they match the official md5.
+  - Downloads are sent as `application/octet-stream` with `nosniff` and a `.txt` name, never served from uploads; the quarantine folder has a random name and deny rules for Apache and IIS plus an index file.
+  - All output is escaped; snippets are masked when stored and escaped when shown; diffs are of masked text.
+  - Scanned files are never included or executed (tripwire checked in 23.1). External requests go only to WordPress.org, carry versions, locale and slugs only, and stop when "Official checksums" is off.
+- **Docs:** readme (scanner description, FAQ on external requests and on antivirus, privacy), CHANGELOG, EVENT-COVERAGE, PROJECT, DATABASE-SCHEMA.
+
+### 23.5 Done: schedules, alerts, retention, multisite
+- **Schedules** (Scanner Settings): a full scan and an integrity check (a Quick scan: stored hashes plus official checksums), each off, daily, weekly, monthly or every 1–90 days. The hourly Web Logs task starts a due scan in the background (`trigger_type` = scheduled, no user), one at a time, never beside a running scan, with half an hour of slack so an hourly check never slips a day. A due full scan also counts as the integrity check. State: `mdwl_scanner_schedule_state`.
+- **Alerts:** two new rules in **Web Logs → Email Alerts**, sharing recipients, throttling, retries and history with the other alerts: "high-risk threat or modified core file" (immediate by default) and "suspicious file" (off by default). They follow `scanner.threat_detected` and `scanner.suspicious_file`, which are raised only for findings not seen before, so a detection is never emailed twice. Alerts carry the path and threat, never code. Email alerts as a whole stay off until an administrator turns them on.
+- **Retention:** daily, `keep_days` (7–3650, default 180): resolved and deleted findings, baseline rows of long-deleted files, and finished scans that no finding refers to (never the latest completed scan). Open findings, reviewed and false-positive decisions, quarantined files, trusted files, exclusions and the action history are kept. At most 20,000 rows per table per day.
+- **Multisite:** only super administrators, only on the main site (whose tables hold scan data); the menu is not registered for anyone else; schedules run on the main site only.
+- **Uninstall:** with "delete all data on uninstall", the quarantine folder and its copies are removed before the options.
+- `tests/integration/test-section23-schedule.php`: **21/21, twice**. `test-phase10-multisite.php`: 3 new scanner checks, all passing.
+
+### 23.4 Done: Malware Scanner menu and actions
+- Top-level **Malware Scanner** menu (shield icon): Security Overview, Start New Scan (live progress, cancel, resume), Scan History, Detected Threats (filters by status, severity, detection type, area; detail report with `&result=ID`), File Integrity, Trusted Files, Excluded Files, Scanner Settings.
+- Detection report: path, signature or rule, severity, category, reason, line, masked snippet, hash, size, dates, scanner version, a recommendation and the actions.
+- Actions (`MDWL_Threats`), each recorded with the acting administrator: mark reviewed, false positive (kept by later scans), reopen; trust exact content (and remove trust); exclude a path or pattern (outside paths and catch-all patterns refused); quarantine (moved to `uploads/mdwl-quarantine-<random>/`, random name without an executable extension, sha256 checked, restorable); restore; delete (hash and size kept); download a copy; compare with the official copy (diff of masked text); restore the official copy (verified against the official md5; the current file is quarantined first).
+- Events: `scanner.threat_reviewed`, `scanner.false_positive`, `scanner.threat_reopened`, `scanner.file_trusted`, `scanner.trust_removed`, `scanner.file_excluded`, `scanner.exclusion_removed`, `scanner.file_quarantined`, `scanner.file_restored`, `scanner.file_deleted`.
+- `tests/integration/test-section23-threats.php`: **42/42**. It runs the real admin-post and AJAX handlers. An editor gets no screen and no action; requests without a nonce or confirmation change nothing. Protected-path checks use only disposable copies in the sandbox.
+- Real site: all 8 screens and a detail URL return HTTP 200 with no PHP errors and no Apache log lines.
+
+### 23.3 Done: file integrity
+- **Schema 1.5.0:** `scan_jobs.files_deleted`.
+- `MDWL_Integrity`: core checksums from api.wordpress.org for the installed version and locale (modified PHP/JS high, other modified and missing executables medium, unexpected files in wp-admin and wp-includes); WordPress.org plugin checksums from downloads.wordpress.org (modified executables medium, missing low, unexpected executables medium); "could not verify" for themes, premium plugins and outages, never clean; "disabled" when the setting is off.
+- Requests send only versions, locale and slugs, with a `WordPress/<version>` user agent. Responses are cached (a 404 for one day); failures are not cached.
+- Deleted files are marked in the baseline, counted and their findings resolved. New, changed, permission-changed and deleted configuration files (`wp-config.php`, `.htaccess`, `.user.ini`, `php.ini`) are reported; `wp-config.php` one level up only where WordPress would load it.
+- Integrity runs as the last phase of each scan, one unit per step, resuming across batches.
+- `tests/integration/test-section23-integrity.php`: **36/36**, with WP-Cron and with WooCommerce.
+
+### Mutations (23.3–23.5)
+⟨M⟩
+
+### Known limitations (23.3–23.6)
+- Not real-time: files are checked when a scan runs. Scheduled scans start through WordPress scheduled tasks, so a site with no visits starts them late.
+- WordPress.org publishes no theme checksums and none for premium plugins: those are "could not verify". Bundled themes and plugins inside wp-content are not compared with core checksums.
+- Official copies of core files are fetched for the en_US release only; other locales can compare but not restore core files.
+- Retention removes at most 20,000 rows per table per day.
+- A quarantined copy keeps the file's content; it is protected by deny rules and a random folder name. On servers that ignore both (for example nginx without matching rules), the copy is still not executable because it has no PHP extension.
+
+### 23.2 Done: detection engine
 ### 23.2 Done: detection engine
 - **Schema 1.4.0:** `scan_jobs.files_analyzed` and `file_integrity.analyzed_with` (columns only).
 - **Signatures** (`MDWL_Signatures`):

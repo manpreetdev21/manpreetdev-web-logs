@@ -2,7 +2,23 @@
 
 ## 1.1.0 (unreleased)
 
-### Section 23.3: File integrity (no screens yet)
+### Section 23.6: Scanner hardening
+- Tests for hostile file names and contents (escaped on every screen), broken, binary and backtracking-bait files (bounded time, no errors), oversized files (never read) and a 3,000-file site (bounded batches and memory, each file once).
+- Security review of every scanner request; readme describes the scanner, its WordPress.org checksum requests and its limits.
+
+### Section 23.5: Scheduled scans, alerts, retention
+- Scheduled full scans and integrity checks, each off, daily, weekly, monthly or every N days, started in the background one at a time.
+- Email alert rules for new high-risk threats (immediate) and suspicious files (off), through the existing alert system: one email per new detection, no code in the email.
+- Scan history retention (default 180 days); open findings, decisions, quarantined files and the action history are kept.
+- Multisite: scanner limited to super administrators on the main site; the menu is hidden from everyone else.
+- Full uninstall removes the quarantine folder.
+
+### Section 23.4: Malware Scanner menu and actions
+- New **Malware Scanner** admin menu: Security Overview, Start New Scan (live progress, cancel, resume), Scan History, Detected Threats with detail reports, File Integrity, Trusted Files, Excluded Files, Scanner Settings.
+- Explicit administrator actions with nonce, capability and (for file changes) confirmation, each logged: reviewed, false positive, reopen, trust, exclude, quarantine and restore, delete, download, compare with and restore the official copy.
+- `wp-config.php` and Web Logs' own files are never moved or deleted; restore never overwrites; official copies are written only when they match the official checksum.
+
+### Section 23.3: File integrity
 - Core files compared with the official WordPress.org checksums for the installed version and locale: modified (high for PHP and JavaScript), missing, and unexpected files in wp-admin and wp-includes. Bundled themes and plugins in wp-content are not compared.
 - Plugins from WordPress.org compared with their official release checksums: modified, missing and unexpected executable files. Other plugins and all themes are reported as "could not verify", never as clean.
 - When checksums cannot be retrieved or the setting is off, the result says so ("not verified" or "disabled").
@@ -12,7 +28,7 @@
 - Trusted files (exact content) are not reported; a finding is resolved when the file matches again.
 - Integrity checks run as the last phase of a scan, one unit per step, and resume across batches. Nothing is repaired or overwritten.
 
-### Section 23.2: Malware detection engine (no screens yet)
+### Section 23.2: Malware detection engine
 - Signatures: 20 bundled signatures (backdoors, encoded payloads, web shells, uploaders, mailers, injected JavaScript, redirect rules), stored in the local signature table and updated with plugin releases; extra signatures through the `mdwl_scanner_signatures` filter, validated first.
 - PHP analyzer:
   - reads tokens, not text, and never runs the code;
@@ -26,7 +42,7 @@
 - Activity log: one entry per file with new high-risk or suspicious findings.
 - No findings on WordPress core, WooCommerce, Contact Form 7, ACF Pro or Web Logs itself (9,156 files).
 
-### Section 23.1: Malware scanner foundation (no screens yet)
+### Section 23.1: Malware scanner foundation
 - Schema 1.3.0:
   - 7 scanner tables;
   - `mdwl_run_scans` and `mdwl_manage_threats` capabilities.

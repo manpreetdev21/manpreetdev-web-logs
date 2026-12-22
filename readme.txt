@@ -16,10 +16,12 @@ ManpreetDev Web Logs records who did what, when, to which object, and with what 
 
 **Development status:** this version records WordPress core activity: users, logins and security events, posts, pages, media, categories and tags, comments, settings, the Customizer, plugins, themes and core updates. It also covers plugin-owned content, settings and REST requests found by automatic plugin discovery, and WooCommerce: products, orders, payments, refunds, coupons, customers, reviews and store settings, with HPOS support. Every email sent through wp_mail() is recorded with an honest status. "Accepted by transport" is not proof of delivery. Contact Form 7 forms and submissions are covered without storing submitted values. Advanced Custom Fields field groups and field values are recorded. Integrations for WPForms, Gravity Forms, Elementor and WooCommerce Bookings are included but not yet tested with those plugins. Everything is browsable under Web Logs in wp-admin, with filters, a detail view and CSV/JSON export. Optional email alerts (off by default) cover administrator changes, role escalation, plugin deletion, theme switches, repeated failed logins, WooCommerce refunds and failed payments, email failures and logging errors. Alerts can be immediate or in a digest, with duplicate prevention and retries. Retention periods for the activity and email logs are separate, with automatic cleanup in batches. Each plugin's coverage is shown in an Integration Assistant (Fully Supported, Partially Supported, Generic Monitoring, Log Import Supported, Unsupported or Error). Failed Action Scheduler actions are recorded, and earlier failures can be imported with their original dates. Developers can add adapters for other plugins. On Multisite, every site keeps its own logs, and super administrators get a network overview. See EVENT-COVERAGE.md for exactly what is supported.
 
-ManpreetDev Web Logs is an audit and monitoring tool. It is not a firewall, malware scanner or intrusion prevention system.
+**Malware Scanner** (its own admin menu): on-demand and scheduled scans of WordPress, plugins, themes, uploads and chosen folders. It looks for known malware signatures and suspicious code, and checks core files and WordPress.org plugins against their official checksums. Scans run in small background batches and never on ordinary page views. Each finding has a report (severity, reason, line, masked snippet, recommendation) and explicit administrator actions: mark reviewed or false positive, trust, exclude, compare with or restore the official copy, quarantine (restorable) or delete. Nothing is ever changed, quarantined or deleted automatically. Optional email alerts cover new high-risk findings.
+
+ManpreetDev Web Logs is an audit and monitoring tool. It is not a firewall or intrusion prevention system, and its scanner is not real-time antivirus: no scanner can guarantee to find all malware.
 
 * Completely free. No license keys, subscriptions or paid services.
-* No external communication and no tracking.
+* No tracking. The only external requests fetch official checksums from WordPress.org during malware scans, and can be switched off.
 
 == Installation ==
 
@@ -31,7 +33,17 @@ ManpreetDev Web Logs is an audit and monitoring tool. It is not a firewall, malw
 
 = Does it send data anywhere? =
 
-No. Everything stays in your own database. There is no tracking, no external service and no paid add-on.
+Logs stay in your own database. There is no tracking and no paid add-on.
+
+The one exception is the Malware Scanner's integrity check, which downloads official checksums from WordPress.org (api.wordpress.org and downloads.wordpress.org). It sends only your WordPress version and language, and the names and versions of your plugins. Your files and your site address are never sent. The "Restore official copy" action downloads that one file from WordPress.org, when an administrator clicks it. Turn off **Malware Scanner → Scanner Settings → Official checksums** to stop all of these requests; files are then reported as "not verified", never as clean.
+
+= Is the Malware Scanner antivirus? =
+
+No. It is an on-demand and scheduled file scanner, not real-time protection. It finds known signatures and suspicious code patterns and checks files against official checksums, so it can miss new or well-hidden malware and can flag unusual but harmless code. Review each finding before acting. Quarantine is the safer action: it can be undone.
+
+= Does scanning slow my site down? =
+
+Scans run in small background batches with a time limit, through WordPress scheduled tasks (or Action Scheduler when available), and never during ordinary page views. Unchanged files are not analyzed again.
 
 = Who can see the logs? =
 
@@ -51,7 +63,9 @@ Every plugin is covered by generic monitoring where WordPress APIs allow. WooCom
 
 == Privacy ==
 
-ManpreetDev Web Logs stores its data in your own WordPress database, in tables named `{prefix}mdwl_*`. It never sends data to external services.
+ManpreetDev Web Logs stores its data in your own WordPress database, in tables named `{prefix}mdwl_*`. It never sends personal data to external services. The Malware Scanner's optional checksum requests to WordPress.org are described in the FAQ.
+
+The Malware Scanner stores file paths, hashes, sizes and short masked snippets of suspicious code, never whole files. Quarantined files are moved into a protected folder in uploads (web access denied) until an administrator restores or deletes them. Scan history and resolved findings are removed after a configurable period (180 days by default); open findings, decisions, quarantined files and the action history are kept. On Multisite, only super administrators can scan, from the main site.
 
 Failed logins store the attempted username. An unknown username that cannot be a valid username (it may be a mistyped password) is not stored, and unknown email addresses are partially redacted. Email addresses in user and settings changes are stored partially redacted (e.g. j***@example.com). For comments, only the author name is stored; the email address, IP address and comment text are not.
 
@@ -74,6 +88,7 @@ Deactivating the plugin never deletes data. Uninstalling keeps all logs unless a
 == Changelog ==
 
 = 1.1.0 =
+* Malware Scanner: signature and code analysis, official checksum integrity for core and WordPress.org plugins, a Malware Scanner menu with reports and explicit actions (review, false positive, trust, exclude, quarantine and restore, delete, compare with and restore the official copy), scheduled full scans and integrity checks, email alerts for new high-risk findings, and retention.
 * Multisite: per-site logs and isolation, a network overview for super administrators, and site created/deleted events.
 * No more "translation loading triggered too early" notice on WordPress 6.7+.
 * Faster logging (2 queries per event) and a lighter Logs screen.

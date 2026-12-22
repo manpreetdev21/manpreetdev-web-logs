@@ -11,6 +11,8 @@ defined( 'WP_UNINSTALL_PLUGIN' ) || exit;
 require_once __DIR__ . '/includes/class-database.php';
 require_once __DIR__ . '/includes/class-deactivator.php';
 require_once __DIR__ . '/includes/class-permissions.php';
+require_once __DIR__ . '/scanner/class-scan-paths.php';
+require_once __DIR__ . '/scanner/class-threats.php'; // Removes the quarantine folder on full deletion.
 
 if ( is_multisite() ) {
 	foreach ( get_sites( array( 'fields' => 'ids', 'number' => 0 ) ) as $mdwl_site_id ) {

@@ -50,8 +50,8 @@ class MDWL_Scanner_Page {
 	}
 
 	public static function register_menu() {
-		if ( is_multisite() && ! is_main_site() ) {
-			return; // Files are shared by the network: scans run from the main site.
+		if ( ! MDWL_Scanner::can() ) {
+			return; // Files are shared by the network: scans run from the main site, by super administrators.
 		}
 		$name        = __( 'Malware Scanner', 'manpreetdev-web-logs' );
 		self::$hooks = array( add_menu_page( $name, $name, MDWL_Permissions::RUN_SCANS, 'mdwl-scanner', array( __CLASS__, 'render' ), 'dashicons-shield', 82 ) );
@@ -511,11 +511,26 @@ class MDWL_Scanner_Page {
 			array( 'custom_dirs', __( 'Custom folders', 'manpreetdev-web-logs' ), sprintf( '<textarea name="mdwl_scanner[custom_dirs]" id="mdwl-s-custom_dirs" rows="3" class="large-text code">%s</textarea>', esc_textarea( implode( "\n", $s['custom_dirs'] ) ) ), __( 'One per line. Only folders inside the WordPress installation are accepted.', 'manpreetdev-web-logs' ) ),
 			array( 'official_checksums', __( 'Official checksums', 'manpreetdev-web-logs' ), sprintf( '<label><input type="checkbox" name="mdwl_scanner[official_checksums]" id="mdwl-s-official_checksums" value="1"%s> %s</label>', checked( ! empty( $s['official_checksums'] ), true, false ), esc_html__( 'Download official checksums from WordPress.org to verify core and plugin files', 'manpreetdev-web-logs' ) ), __( 'Sends only the WordPress version, language, and plugin names and versions, to api.wordpress.org and downloads.wordpress.org. Your files are never uploaded. When off, core and plugins are reported as not verified.', 'manpreetdev-web-logs' ) ),
 		);
+		$freq = function ( $key ) use ( $s ) {
+			$labels = array( 'off' => __( 'Off (manual only)', 'manpreetdev-web-logs' ), 'daily' => __( 'Daily', 'manpreetdev-web-logs' ), 'weekly' => __( 'Weekly', 'manpreetdev-web-logs' ), 'monthly' => __( 'Monthly', 'manpreetdev-web-logs' ), 'custom' => __( 'Every few days (below)', 'manpreetdev-web-logs' ) );
+			$out    = sprintf( '<select name="mdwl_scanner[%1$s]" id="mdwl-s-%1$s">', esc_attr( $key ) );
+			foreach ( $labels as $v => $l ) {
+				$out .= sprintf( '<option value="%1$s"%2$s>%3$s</option>', esc_attr( $v ), selected( $s[ $key ], $v, false ), esc_html( $l ) );
+			}
+			return $out . '</select>';
+		};
+		$rows[] = array( 'schedule_full', __( 'Scheduled full scan', 'manpreetdev-web-logs' ), $freq( 'schedule_full' ), __( 'Malware and integrity: every file of WordPress, plugins, themes and uploads. It also counts as the integrity check.', 'manpreetdev-web-logs' ) );
+		$rows[] = array( 'schedule_integrity', __( 'Scheduled integrity check', 'manpreetdev-web-logs' ), $freq( 'schedule_integrity' ), __( 'A Quick scan: new, changed and deleted files and official checksums, using stored hashes. Cheap enough to run daily.', 'manpreetdev-web-logs' ) );
+		$rows[] = array( 'schedule_days', __( 'Custom interval (days)', 'manpreetdev-web-logs' ), sprintf( '<input type="number" min="1" max="90" name="mdwl_scanner[schedule_days]" id="mdwl-s-schedule_days" value="%d" class="small-text">', (int) $s['schedule_days'] ), __( 'Used by "Every few days". Scheduled scans start in the background through WordPress scheduled tasks, so a site with no visits starts them late.', 'manpreetdev-web-logs' ) );
+		$rows[] = array( 'keep_days', __( 'Keep scan history (days)', 'manpreetdev-web-logs' ), sprintf( '<input type="number" min="7" max="3650" name="mdwl_scanner[keep_days]" id="mdwl-s-keep_days" value="%d" class="small-text">', (int) $s['keep_days'] ), __( 'Older resolved findings and finished scans are removed daily. Open findings, your decisions, trusted and excluded files, quarantined files and the action history are kept.', 'manpreetdev-web-logs' ) );
 		echo '<table class="form-table">';
 		foreach ( $rows as $row ) {
 			printf( '<tr><th scope="row"><label for="mdwl-s-%1$s">%2$s</label></th><td>%3$s<p class="description">%4$s</p></td></tr>', esc_attr( $row[0] ), esc_html( $row[1] ), $row[2], esc_html( $row[3] ) ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- fields are built escaped above.
 		}
 		echo '</table><p class="submit"><button class="button button-primary">' . esc_html__( 'Save settings', 'manpreetdev-web-logs' ) . '</button></p></form>';
+		if ( current_user_can( MDWL_Permissions::MANAGE_ALERTS ) ) {
+			printf( '<p class="mdwl-muted">%1$s <a href="%2$s">%3$s</a></p>', esc_html__( 'Email alerts for new high-risk threats (and, if you choose, suspicious files) are set up with the other alerts, so they share recipients and history. Each detection is emailed once.', 'manpreetdev-web-logs' ), esc_url( admin_url( 'admin.php?page=mdwl-alerts' ) ), esc_html__( 'Web Logs → Email Alerts', 'manpreetdev-web-logs' ) );
+		}
 	}
 
 	/* ================================================================ Requests. */

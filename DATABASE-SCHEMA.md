@@ -121,7 +121,11 @@ They are created on every site, but only the main site uses them: on a network, 
 | `_transient_mdwl_scan_lock` | Prevents concurrent plugin-discovery scans (5 minutes) |
 | `_transient_mdwl_sums_*` | Official checksum files: core for 1 day, plugin releases for 7 days, "not available" for 1 day. Failed requests are not cached. Removed on uninstall with every `mdwl_` transient |
 | `mdwl_signatures_version` | Version of the bundled signatures copied into `mdwl_malware_signatures` |
-| `mdwl_scanner_settings` | Malware scanner settings, not autoloaded: `batch_size` (20–2000, default 200), `time_limit` (5–60 s, default 20), `max_file_mb` (1–50, default 5), `extensions`, `custom_dirs` (validated to sit inside a WordPress directory), `official_checksums` (default on) |
+| `mdwl_scanner_settings` | Malware scanner settings, not autoloaded: `batch_size` (20–2000, default 200), `time_limit` (5–60 s, default 20), `max_file_mb` (1–50, default 5), `extensions`, `custom_dirs` (validated to sit inside a WordPress directory), `official_checksums` (default on), `schedule_full` and `schedule_integrity` (off, daily, weekly, monthly, custom; default off), `schedule_days` (1–90, default 3), `keep_days` (7–3650, default 180) |
+| `mdwl_scanner_schedule_state` | Unix time each scheduled scan kind (`full`, `integrity`) last started. Not autoloaded |
+| `mdwl_scanner_last_cleanup` | Unix time of the last scan-history cleanup (daily). Not autoloaded |
+| `mdwl_quarantine_key` | Random part of the quarantine folder name (`uploads/mdwl-quarantine-<key>/`). The folder and its copies are removed on full uninstall |
+| `_transient_mdwl_scanner_notice_<user>` | One-time notice after a Malware Scanner action (1 minute) |
 
 WP-Cron: `mdwl_daily_reconcile` (daily scan). Malware scans use `mdwl_scan_batch` (through Action Scheduler when available) and `mdwl_scan_watchdog`, both with the job ID as argument; they exist only while a scan runs. It is scheduled on activation and re-checked on admin_init, and removed on deactivation.
 

@@ -198,6 +198,31 @@ $sa = $wpdb->get_col( "SELECT event_key, status FROM {$wpdb->prefix}mdwl_logs WH
 check( 'super admin granted (warning) and revoked: recorded in the main site\'s log', 2 === count( $sa ) && 'warning' === $sa[0] && 0 === $count_on( $s2, 'security.super_admin_granted' ) );
 check( 'network user events store no password', 0 === (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$wpdb->prefix}mdwl_logs l JOIN {$wpdb->prefix}mdwl_log_meta m ON m.log_id = l.id WHERE m.meta_value LIKE '%Member-pass-123%'" ) );
 
+// ================================================================ Malware scanner (Section 23.5).
+wp_set_current_user( $super->ID );
+check( 'scanner: a super administrator may scan from the main site only', MDWL_Scanner::can() && ! on_site( $s2, array( 'MDWL_Scanner', 'can' ) ) );
+wp_set_current_user( $site2_admin );
+$refused = on_site( $s2, function () { return MDWL_Threats::set_status( 1, 'reviewed' ); } );
+check( 'scanner: a site administrator is refused, on their own site too', ! on_site( $s2, array( 'MDWL_Scanner', 'can' ) ) && is_wp_error( $refused ) && ! MDWL_Scanner::can() );
+wp_set_current_user( 0 );
+$jobs_on = function ( $site ) use ( $wpdb ) {
+	return (int) on_site( $site, function () use ( $wpdb ) { return $wpdb->get_var( 'SELECT COUNT(*) FROM ' . MDWL_Database::table( 'scan_jobs' ) ); } );
+};
+foreach ( array( 1, $s2 ) as $site ) {
+	on_site( $site, function () {
+		update_option( MDWL_Scanner::SETTINGS, array_merge( MDWL_Scanner::settings(), array( 'schedule_integrity' => 'daily' ) ), false );
+		delete_option( MDWL_Scanner::SCHEDULE_STATE );
+	} );
+}
+$before = array( $jobs_on( 1 ), $jobs_on( $s2 ) );
+on_site( $s2, array( 'MDWL_Scanner', 'hourly' ) );
+MDWL_Scanner::hourly();
+check( 'scheduled scans run from the main site only', $before[0] + 1 === $jobs_on( 1 ) && $before[1] === $jobs_on( $s2 ) );
+foreach ( $wpdb->get_col( 'SELECT id FROM ' . MDWL_Database::table( 'scan_jobs' ) . " WHERE status IN ('queued','running')" ) as $jid ) {
+	MDWL_Scanner::cancel( (int) $jid );
+}
+wp_set_current_user( $super->ID );
+
 // ================================================================ Site deletion, deactivation, uninstall.
 $s4 = on_site( $s2, function () use ( $super ) { return wp_insert_site( array( 'domain' => 'mdwl-sandbox.test', 'path' => '/four/', 'title' => 'Site Four', 'user_id' => $super->ID ) ); } );
 check( 'site created from another site\'s context: recorded in the main site\'s log, not there', 1 === (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM {$wpdb->prefix}mdwl_logs WHERE event_key = 'network.site_created' AND object_id = %s", (string) $s4 ) ) && 0 === (int) on_site( $s2, function () use ( $wpdb ) { return $wpdb->get_var( "SELECT COUNT(*) FROM {$wpdb->prefix}mdwl_logs WHERE event_key = 'network.site_created'" ); } ) );

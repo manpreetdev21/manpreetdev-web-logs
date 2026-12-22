@@ -358,6 +358,21 @@ class MDWL_Threats {
 		return $dir;
 	}
 
+	/** Full uninstall only: remove the quarantine folder and the copies in it. */
+	public static function destroy_vault() {
+		$key = get_option( self::VAULT_KEY );
+		$dir = $key ? MDWL_Scan_Paths::areas()['uploads'] . '/mdwl-quarantine-' . $key : '';
+		if ( ! $dir || ! is_dir( $dir ) || is_link( $dir ) ) {
+			return;
+		}
+		foreach ( (array) scandir( $dir ) as $name ) {
+			if ( '.' !== $name && '..' !== $name && is_file( "$dir/$name" ) && ! is_link( "$dir/$name" ) ) {
+				wp_delete_file( "$dir/$name" );
+			}
+		}
+		@rmdir( $dir ); // phpcs:ignore WordPress.PHP.NoSilencedErrors, WordPress.WP.AlternativeFunctions -- our own folder, flat by construction.
+	}
+
 	/** @return string|false A stored file name, as a path inside the quarantine folder. */
 	private static function vault_file( $name ) {
 		$dir = self::vault();

@@ -138,6 +138,9 @@ class MDWL_Database {
 		}
 
 		global $wpdb;
+		if ( class_exists( 'MDWL_Threats' ) ) {
+			MDWL_Threats::destroy_vault(); // Before the options go: the folder name comes from one.
+		}
 		self::drop_tables();
 		MDWL_Deactivator::clear_scheduled_events();
 		MDWL_Permissions::remove_caps();

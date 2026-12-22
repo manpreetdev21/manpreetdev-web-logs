@@ -22,6 +22,9 @@ class MDWL_Scanner {
 	const SETTINGS      = 'mdwl_scanner_settings';
 	const BATCH_HOOK    = 'mdwl_scan_batch';
 	const WATCHDOG_HOOK = 'mdwl_scan_watchdog';
+	const SCHEDULE_STATE = 'mdwl_scanner_schedule_state';
+	const CLEANUP_STATE  = 'mdwl_scanner_last_cleanup';
+	const FREQUENCIES    = array( 'off', 'daily', 'weekly', 'monthly', 'custom' );
 	const WATCHDOG_WAIT = 600;
 	const CHUNK         = 50;
 
@@ -38,6 +41,7 @@ class MDWL_Scanner {
 		MDWL_Logger::register_events( array( __CLASS__, 'register_events' ) );
 		add_action( self::BATCH_HOOK, array( __CLASS__, 'run_batch' ) );
 		add_action( self::WATCHDOG_HOOK, array( __CLASS__, 'watchdog' ) );
+		add_action( MDWL_Plugin::HOURLY_HOOK, array( __CLASS__, 'hourly' ) );
 	}
 
 	public static function register_events() {
@@ -57,12 +61,13 @@ class MDWL_Scanner {
 
 	/**
 	 * Whether the current user may use the scanner. Files are shared by every site
-	 * of a network, so on Multisite only super administrators may scan.
+	 * of a network, so on Multisite only super administrators may scan, and only
+	 * from the main site (whose tables hold the scan data).
 	 *
 	 * @param string $cap MDWL_Permissions::RUN_SCANS or MANAGE_THREATS.
 	 */
 	public static function can( $cap = MDWL_Permissions::RUN_SCANS ) {
-		return current_user_can( $cap ) && ( ! is_multisite() || is_super_admin() );
+		return current_user_can( $cap ) && ( ! is_multisite() || ( is_super_admin() && is_main_site() ) );
 	}
 
 	// ------------------------------------------------------------------ Settings.
@@ -76,6 +81,10 @@ class MDWL_Scanner {
 			'extensions'         => self::DEFAULT_EXTENSIONS,
 			'custom_dirs'        => array(),
 			'official_checksums' => 1,
+			'schedule_full'      => 'off',
+			'schedule_integrity' => 'off',
+			'schedule_days'      => 3,
+			'keep_days'          => 180,
 		);
 		$saved = get_option( self::SETTINGS, array() );
 		return array_merge( $defaults, is_array( $saved ) ? $saved : array() );
@@ -104,6 +113,10 @@ class MDWL_Scanner {
 			'extensions'         => $ext ? $ext : self::DEFAULT_EXTENSIONS,
 			'custom_dirs'        => $dirs,
 			'official_checksums' => empty( $in['official_checksums'] ) ? 0 : 1,
+			'schedule_full'      => isset( $in['schedule_full'] ) && in_array( $in['schedule_full'], self::FREQUENCIES, true ) ? $in['schedule_full'] : $old['schedule_full'],
+			'schedule_integrity' => isset( $in['schedule_integrity'] ) && in_array( $in['schedule_integrity'], self::FREQUENCIES, true ) ? $in['schedule_integrity'] : $old['schedule_integrity'],
+			'schedule_days'      => $num( 'schedule_days', 1, 90 ),
+			'keep_days'          => $num( 'keep_days', 7, 3650 ),
 		);
 		update_option( self::SETTINGS, $new, false );
 		$changed = array();
@@ -125,6 +138,67 @@ class MDWL_Scanner {
 			);
 		}
 		return $new;
+	}
+
+	// ------------------------------------------------------------------ Schedules and retention.
+
+	/**
+	 * Hourly: start a due scheduled scan, and once a day remove old scan history.
+	 * The full scan and the integrity check (a Quick scan: stored hashes plus
+	 * official checksums) have separate schedules; a due full scan also counts as
+	 * the integrity check. Runs on the main site only.
+	 */
+	public static function hourly() {
+		if ( ( is_multisite() && ! is_main_site() ) || ! MDWL_Database::ready() ) {
+			return;
+		}
+		$s    = self::settings();
+		$last = get_option( self::SCHEDULE_STATE, array() );
+		$last = is_array( $last ) ? $last : array();
+		$now  = time();
+		$due  = function ( $kind ) use ( $s, $last, $now ) {
+			$freq = $s[ 'schedule_' . $kind ];
+			$days = array( 'daily' => 1, 'weekly' => 7, 'monthly' => 30, 'custom' => (int) $s['schedule_days'] );
+			// Half an hour of slack, so an hourly check never slips a whole day.
+			return isset( $days[ $freq ] ) && $now - ( isset( $last[ $kind ] ) ? (int) $last[ $kind ] : 0 ) >= $days[ $freq ] * DAY_IN_SECONDS - 30 * MINUTE_IN_SECONDS;
+		};
+		foreach ( array( 'full' => 'full', 'integrity' => 'quick' ) as $kind => $type ) {
+			if ( $due( $kind ) && ! self::active_job() && ! is_wp_error( self::start( $type, 'scheduled' ) ) ) {
+				$last[ $kind ] = $now;
+				if ( 'full' === $kind ) {
+					$last['integrity'] = $now;
+				}
+				update_option( self::SCHEDULE_STATE, $last, false );
+				break; // One scan at a time; the other waits for the next hour.
+			}
+		}
+		if ( (int) get_option( self::CLEANUP_STATE, 0 ) < $now - DAY_IN_SECONDS ) {
+			update_option( self::CLEANUP_STATE, $now, false );
+			self::cleanup( (int) $s['keep_days'] );
+		}
+	}
+
+	/**
+	 * Remove scan history older than $days: resolved and deleted findings, scans no
+	 * finding refers to (never the latest completed one) and baseline rows of deleted
+	 * files. Open findings, administrator decisions, trusted files, exclusions,
+	 * quarantined files and the action history are kept.
+	 *
+	 * @return int Rows removed.
+	 */
+	public static function cleanup( $days ) {
+		global $wpdb;
+		$cut  = gmdate( 'Y-m-d H:i:s', time() - max( 7, (int) $days ) * DAY_IN_SECONDS );
+		$res  = MDWL_Database::table( 'scan_results' );
+		$jobs = MDWL_Database::table( 'scan_jobs' );
+		$keep = (int) $wpdb->get_var( "SELECT MAX(id) FROM $jobs WHERE status = 'completed'" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		// ponytail: capped per day; a backlog larger than this shrinks over the following days.
+		// phpcs:disable WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		$n  = (int) $wpdb->query( $wpdb->prepare( "DELETE FROM $res WHERE status IN ('resolved','deleted') AND updated_at < %s LIMIT 20000", $cut ) );
+		$n += (int) $wpdb->query( $wpdb->prepare( 'DELETE FROM ' . MDWL_Database::table( 'file_integrity' ) . " WHERE status = 'deleted' AND changed_at < %s LIMIT 20000", $cut ) );
+		$n += (int) $wpdb->query( $wpdb->prepare( "DELETE j FROM $jobs j LEFT JOIN $res r ON r.job_id = j.id WHERE r.id IS NULL AND j.id <> %d AND j.status IN ('completed','failed','cancelled') AND j.created_at < %s", $keep, $cut ) );
+		// phpcs:enable
+		return $n;
 	}
 
 	// ------------------------------------------------------------------ Jobs.

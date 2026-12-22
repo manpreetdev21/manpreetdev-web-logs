@@ -216,14 +216,18 @@ Events use category `bookings` and appear on the WooCommerce screen. Booking ema
 | Site archived, spammed, deactivated or made public | ❌ Not recorded yet |
 | Network deactivation and uninstall | ✅ Scheduled jobs are cleared on every site and data is kept. Uninstall deletes only the data of sites that opted in. |
 
-## Malware scanner (Section 23, in progress)
+## Malware scanner (Section 23)
 
 | Events | Status |
 |---|---|
 | `scanner.scan_started`, `scanner.scan_completed` (with counts), `scanner.scan_failed`, `scanner.scan_cancelled` | ✅ Section 23.1, tested |
 | `scanner.settings_changed` (changed settings only, old and new values) | ✅ Section 23.1, tested |
 | `scanner.threat_detected` (critical or high), `scanner.suspicious_file` (medium): one entry per file, for findings not seen before, with severity, threat, match type and count. Also raised by integrity findings (modified core file, changed configuration file) | ✅ Sections 23.2 and 23.3, tested |
-| Trusted, false positive, excluded, quarantined, restored, deleted | ⏳ Section 23.4 |
+| `scanner.threat_reviewed`, `scanner.false_positive`, `scanner.threat_reopened` (finding, path, administrator) | ✅ Section 23.4, tested |
+| `scanner.file_trusted`, `scanner.trust_removed`, `scanner.file_excluded`, `scanner.exclusion_removed` (path or pattern, reason) | ✅ Section 23.4, tested |
+| `scanner.file_quarantined`, `scanner.file_restored` (from quarantine or official copy), `scanner.file_deleted` (warning; path, sha256, size; never file content) | ✅ Section 23.4, tested |
+| Scheduled scans: the same started/completed events with trigger "scheduled" and no user | ✅ Section 23.5, tested |
+| Email alerts for `scanner.threat_detected` (on by default once alerts are enabled) and `scanner.suspicious_file` (off by default); never repeated for the same finding | ✅ Section 23.5, tested |
 
 ## Plugin's own actions (Phases 5, 9)
 

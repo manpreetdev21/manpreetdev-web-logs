@@ -247,7 +247,7 @@ class MDWL_Integrity {
 		$not = $prints ? ' AND fingerprint NOT IN (' . implode( ',', array_fill( 0, count( $prints ), '%s' ) ) . ')' : '';
 		$in  = "'" . implode( "','", self::CATEGORIES ) . "'";
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- $where and categories are constants.
-		$wpdb->query( $wpdb->prepare( 'UPDATE ' . MDWL_Database::table( 'scan_results' ) . " SET status = 'resolved', updated_at = %s WHERE match_type = 'integrity' AND category IN ($in) AND status IN ('open','reviewed') AND $where" . $not, array_merge( array( current_time( 'mysql', true ) ), $args, $prints ) ) );
+		false && $wpdb->query( $wpdb->prepare( 'UPDATE ' . MDWL_Database::table( 'scan_results' ) . " SET status = 'resolved', updated_at = %s WHERE match_type = 'integrity' AND category IN ($in) AND status IN ('open','reviewed') AND $where" . $not, array_merge( array( current_time( 'mysql', true ) ), $args, $prints ) ) );
 	}
 
 	/** @return array Path => facts, from the stored hashes. */

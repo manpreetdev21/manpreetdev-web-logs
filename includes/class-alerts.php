@@ -39,6 +39,8 @@ class MDWL_Alerts {
 		'wc_refund'         => array( 'woocommerce.refund_created' ),
 		'wc_payment_failed' => array( 'woocommerce.payment_failed' ),
 		'email_failed'      => array( 'email.failed' ),
+		'malware_threat'    => array( 'scanner.threat_detected' ),
+		'malware_suspicious' => array( 'scanner.suspicious_file' ),
 		'monitoring_error'  => array(),
 	);
 
@@ -54,6 +56,8 @@ class MDWL_Alerts {
 			'wc_refund'         => 'digest',
 			'wc_payment_failed' => 'digest',
 			'email_failed'      => 'digest',
+			'malware_threat'    => 'immediate',
+			'malware_suspicious' => 'off',
 			'monitoring_error'  => 'immediate',
 		),
 		'digest_frequency'       => 'daily',
@@ -106,6 +110,8 @@ class MDWL_Alerts {
 			'wc_refund'         => __( 'WooCommerce refund', 'manpreetdev-web-logs' ),
 			'wc_payment_failed' => __( 'WooCommerce payment failed', 'manpreetdev-web-logs' ),
 			'email_failed'      => __( 'Email transport failures', 'manpreetdev-web-logs' ),
+			'malware_threat'    => __( 'Malware scanner: high-risk threat or modified core file found', 'manpreetdev-web-logs' ),
+			'malware_suspicious' => __( 'Malware scanner: suspicious file found', 'manpreetdev-web-logs' ),
 			'monitoring_error'  => __( 'Activity log cannot record events (database or logging error)', 'manpreetdev-web-logs' ),
 			'digest'            => __( 'Digest', 'manpreetdev-web-logs' ),
 			'test'              => __( 'Test email', 'manpreetdev-web-logs' ),

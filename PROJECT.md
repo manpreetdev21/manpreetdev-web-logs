@@ -184,9 +184,9 @@ Built in sub-phases. Each one is tested and reported, then waits for the go-ahea
 | 23.1 | Tables (schema 1.3.0), capabilities, authorized paths and path validation, resumable walker, streamed hashing and integrity baseline, scan jobs (background batches, time and memory budget, claim, cancel, resume, watchdog, duplicate prevention), settings, scan events | ✅ |
 | 23.2 | Detection engine: PHP analyzer (tokens, multiple indicators, never one keyword), JavaScript analyzer, signature matcher with the bundled signature file, uploads checks, file names and permissions, masked snippets with line numbers. Safe fixtures built at runtime, and false-positive measurement on real plugins | ✅ |
 | 23.3 | Integrity: core checksums (api.wordpress.org), plugin checksums (downloads.wordpress.org), "could not verify" when none exist, baseline changes (new, modified, deleted, permissions), sensitive files (wp-config.php, .htaccess), trusted files | ✅ |
-| 23.4 | Admin: **Malware Scanner** menu (Overview, Start New Scan with progress, Scan History, Detected Threats, File Integrity, Trusted Files, Excluded Files, Settings), detection reports, and threat actions (review, false positive, trust, exclude, download, details, compare, quarantine and restore, delete) with capability, nonce, confirmation and activity log | ⏳ |
-| 23.5 | Schedules (full and integrity scans separately), alerts without repeats, retention, multisite checks | ⏳ |
-| 23.6 | Large-site and hostile-input tests, mutations, security review, documentation, readme | ⏳ |
+| 23.4 | Admin: **Malware Scanner** menu (Overview, Start New Scan with progress, Scan History, Detected Threats, File Integrity, Trusted Files, Excluded Files, Settings), detection reports, and threat actions (review, false positive, trust, exclude, download, details, compare, quarantine and restore, delete) with capability, nonce, confirmation and activity log | ✅ |
+| 23.5 | Schedules (full and integrity scans separately), alerts without repeats, retention, multisite checks | ✅ |
+| 23.6 | Large-site and hostile-input tests, mutations, security review, documentation, readme | ✅ |
 
 Defaults chosen when the user said "go ahead" without choosing:
 - **Official checksums:** fetched from WordPress.org. Only the WordPress version and locale, and plugin slugs and versions, are sent, never files or code. This is disclosed, and can be switched off in the scanner settings.
