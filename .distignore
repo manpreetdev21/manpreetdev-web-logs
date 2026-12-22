@@ -1,0 +1,10 @@
+# Files left out of a release zip (wp dist-archive) and the WordPress.org SVN trunk.
+/.git
+/.gitignore
+/.distignore
+/tests
+/PROJECT.md
+/IMPLEMENTATION-STATUS.md
+/DATABASE-SCHEMA.md
+/CHANGELOG.md
+/README.md

@@ -56,6 +56,7 @@ if ( $p ) {
 		$note( '  ' . substr( preg_replace( '/\s+/', ' ', $q ), 0, 140 ) );
 	}
 	check( 'front-end request: Web Logs adds at most 1 query', count( $p['mdwl'] ) <= 1 );
+	check( 'no translations before after_setup_theme (WordPress 6.7+ "triggered too early" notice)', 0 === $p['early'] );
 }
 
 // ================================================================ High-volume logging.
