@@ -1,0 +1,101 @@
+# Changelog
+
+## 1.0.0 (unreleased)
+
+### Section 22: Third-party plugin logs
+- Adapter architecture: `MDWL_Adapter` and `MDWL_Adapters`, with the `mdwl_register_adapters` action. Existing integrations are reported through it.
+- Adapter errors are isolated: recorded per adapter, never thrown into the monitored plugin, and shown as the **Error** status.
+- Action Scheduler adapter: failed actions are recorded live, and failures from before monitoring started can be imported through its public API.
+- Imports run in background batches, keep the original time and source, are marked **Imported**, are never duplicated and never alert.
+- Log detection: documented log interfaces, plus storage named like logs (post types, REST routes, tables), reported by name only.
+- Coverage statuses: Fully Supported (tested), Partially Supported (including untested integrations), Log Import Supported, Error (adapter errors).
+- Plugin Monitor: new Integration Assistant tab per plugin, showing the status, monitoring methods, logging interfaces, events by support level, why no automatic integration exists, import controls and progress, and adapter errors.
+
+### Admin redesign
+- All Web Logs screens restyled: masthead with section navigation, cards, badges, tables and forms. No external fonts or assets; animations respect reduced motion.
+
+### Phase 9: Alerts, retention and export
+- Email alerts (off by default): administrator accounts, role escalation, plugin deletion, theme switch, repeated failed logins, WooCommerce refunds and failed payments, email transport failures (with a threshold), and logging errors.
+- Each alert can be sent immediately, collected into an hourly or daily digest, or switched off.
+- Alert delivery:
+  - up to 10 recipients;
+  - duplicate prevention per throttle window;
+  - subject and message templates;
+  - a test email;
+  - notification history.
+- Background queue sent by Action Scheduler when available, otherwise WP-Cron. Up to 3 attempts, with retries after 5 and 30 minutes. Each alert is claimed before sending, so it is never sent twice.
+- Alert emails are never written to the email log and never raise alerts, so a failing alert cannot loop.
+- Retention:
+  - activity and email logs each have their own period: 30 to 365 days, or forever (the default);
+  - hourly cleanup in batches, which continues in the background;
+  - alert history is kept for 90 days.
+- Manual deletion (older than an age, or all) with a confirmation box. It needs `mdwl_delete_logs` and is recorded in the activity log.
+- Database & Retention screen: storage per table, entry counts and dates, retention periods, last and next cleanup.
+- Email log export as CSV or JSON. Headers and the body preview are included only for users who may see sensitive data, and each export is recorded.
+
+### Phase 8: Specialized integrations
+- Advanced Custom Fields (tested with ACF PRO 6.8.10): field groups with their fields, ACF post types, taxonomies and options pages (created, updated, trashed, restored, deleted); field values on posts, users, terms, comments and options pages, with password fields masked and unchanged values dropped.
+- WPForms, Gravity Forms, Elementor (documents and Pro forms) and WooCommerce Bookings: integrations written from each plugin's documentation, checked only against stand-in plugins. The Integrations screen marks them "not yet tested with this plugin".
+- Shared form logging: rejected submissions and stored spam, emails linked to each submission, field labels only.
+- Booking emails are related to the booking in the email log.
+- `MDWL_Logger::source_of()` finds a plugin's source from its main class, whatever folder it is installed in.
+
+### Phase 7: Email and forms
+- Every `wp_mail()` email recorded with an honest status: accepted by transport (not delivery), failed (with the error), handled by another plugin, or no result.
+- Recipients, sender, subject, safe headers, attachment names, the plugin that sent it, and the related user, order or form.
+- Optional body preview (off by default), sanitized and masked.
+- Email Monitoring screen: status links, recipient and subject search, date, source and status filters, emails by source, error report, email detail.
+- `email.failed` activity events; failed emails on the overview.
+- Contact Form 7: form create, update (field by field), delete; submissions sent, mail failed, validation failed, spam, aborted, with the emails they sent and no submitted values.
+- Database schema 1.2.0: `details` column on the email log.
+- The plugin's database-error notice now uses the "Web Logs" label.
+
+### Phase 6: WooCommerce
+- WooCommerce integration, HPOS compatible (declared), using WooCommerce's CRUD hooks.
+- Products and variations: create, update, price, stock, status, trash, restore, delete. Product categories, tags, brands and attributes.
+- Orders: create, update, customer/billing/shipping changes (field names only), status, cancellation, trash, restore, delete, notes.
+- Payments: initiated, completed (transaction ID), failed (with reason). Refunds: created, updated, deleted.
+- Coupons, customer details, product reviews, store, tax, shipping and payment gateway settings, tax rates, shipping zones and methods.
+- Attribution to the plugin that made a change through WooCommerce's API.
+- WooCommerce screen, order links, and the integration shown as specialized in Plugin Monitor and Integrations.
+- The wp-admin label is now "Web Logs". The plugin name is unchanged.
+- Test sandbox (`tests/sandbox.php`) that runs WooCommerce in a throwaway WordPress install.
+
+### Phase 5: Admin dashboard
+- "ManpreetDev Web Logs" admin menu with 14 sections: Overview, All Activity Logs, User Activities, Content Activities, Plugin Monitor, Theme Monitor, WooCommerce, Forms Monitoring, Email Monitoring, Security Monitoring, Integrations, Email Alerts, Database & Retention, Settings.
+- Overview figures and a 14-day activity chart.
+- Activity log tables with search, date, user, category, action, source and status filters, and pagination.
+- Event detail view with before/after values.
+- CSV and JSON export, with a formula-injection guard; exports are logged.
+- Plugin Monitor with detail tabs and enable/disable controls; Theme Monitor; Security Monitoring figures; storage statistics.
+- Settings screen; settings changes are logged.
+
+### Phase 4: WordPress Core monitoring
+- Users: registration, creation, profile changes (redacted emails), deletion, role and capability changes, password change and reset, login, logout.
+- Security: failed logins (with reason), repeated failures per client, password reset requests, admin created or deleted, privilege escalation, super admin changes, REST authentication failures, open registration into a privileged role.
+- Core posts, pages, templates, global styles, navigation and custom CSS, with publish and unpublish events; media upload, edit, trash, restore and delete; categories, tags and menus; comments and their moderation.
+- 69 core settings grouped by settings screen, Customizer theme modifications and widgets.
+- Plugins and themes: install, activate, deactivate, switch, update (with versions), failures and delete; WordPress core updates.
+- New settings: `failed_login_threshold`, `failed_login_window`. New filter: `mdwl_comment_types`.
+- Fix: secrets in scalar plugin options were not masked.
+
+### Phase 3: Automatic plugin discovery
+- Plugin inventory with monitoring modes (discovered, scanning, generic, specialized, partial, unsupported, disabled, error).
+- Evidence-based discovery of plugin post types, taxonomies, registered settings, REST namespaces, cron hooks and capabilities.
+- Deferred rescans after plugin lifecycle changes, daily reconciliation, manual scan endpoint.
+- Per-plugin enable/disable monitoring.
+- Generic monitoring of plugin-owned posts, post meta, terms, term assignments, registered settings and REST writes.
+- Fix: non-numeric object IDs were stored as 0 because of `$wpdb->field_types`.
+
+### Phase 2: Central logger and privacy
+- Central event logger with normalization, before/after diffs, per-request deduplication and evidence-based source attribution (new `source_method` column, schema 1.1.0).
+- Sensitive-data masking for field names and value patterns (card numbers, tokens, hashes, keys, reset links).
+- Capabilities: `mdwl_view_logs`, `mdwl_view_sensitive_logs`, `mdwl_export_logs`, `mdwl_manage_settings`, `mdwl_manage_alerts`, `mdwl_delete_logs`.
+- Settings: IP tracking mode, user agent storage, extra masked keys, excluded events.
+- Developer API: `mdwl_log` and `mdwl_register_event` actions; `mdwl_pre_log_event`, `mdwl_attribute_source`, `mdwl_sensitive_keys` and `mdwl_client_ip` filters; `mdwl_event_logged` action.
+
+### Phase 1: Foundation and database
+- Plugin bootstrap, activation (single site and network) and deactivation.
+- Custom tables: logs, log meta, alert queue, event registry, plugin inventory, plugin capabilities, email logs.
+- Schema versioning with automatic upgrade and safe failure handling.
+- Uninstall keeps data unless full deletion is enabled.
