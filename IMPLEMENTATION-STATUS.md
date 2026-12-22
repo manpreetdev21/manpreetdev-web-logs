@@ -12,7 +12,221 @@
 | 8 | Specialized integrations | ✅ Code complete (2026-12-22). ACF tested with ACF PRO 6.8.10. WPForms, Gravity Forms, Elementor and WooCommerce Bookings written from their documentation, checked against stand-ins only; real-plugin testing pending (user's decision) |
 | 9 | Alerts, retention and export | ✅ Complete, tested (2026-12-22). Admin screens restyled at the user's request |
 | 22 | Third-party plugin log detection and import (user-added) | ✅ Complete, tested (2026-12-22). Action Scheduler is the only importable log so far |
-| 10 | Multisite, security and performance | ⏳ |
+| 23 | Malware scanner (user-added) | 🟡 23.1 foundation and 23.2 detection engine complete and tested (2026-12-22); 23.3–23.6 pending |
+| 10 | Multisite, security and performance | ✅ Complete, tested (2026-12-22). Plugin Check and PHP versions other than 8.4 not run (need downloads) |
+
+## Section 23: Malware Scanner (user-added, mandatory, in progress)
+
+The sub-phase plan and the defaults chosen are in PROJECT.md. **23.1 and 23.2 are done.** 23.3–23.6 (integrity, screens and actions, schedules and alerts, hardening) are not started. The scanner has no admin screens yet, so nothing is visible to site owners.
+
+### 23.2 Done: detection engine
+- **Schema 1.4.0:** `scan_jobs.files_analyzed` and `file_integrity.analyzed_with` (columns only).
+- **Signatures** (`MDWL_Signatures`):
+  - 20 bundled signatures: request-driven eval/assert/create_function, encoded eval payloads, `preg_replace /e`, request-driven shell commands and file writes, known web shells (WSO, c99/r57, Alfa, Indo Xploit, b374k), Leaf mailer, WP-VCD, injected JavaScript, packed JavaScript (low), search-engine redirect rules in `.htaccess`;
+  - copied to `mdwl_malware_signatures` when the bundled version changes; extra signatures (regex or sha256) through the `mdwl_scanner_signatures` filter, validated first, invalid ones ignored;
+  - key words in the patterns use character classes, so the plugin's own file never matches its signatures.
+- **PHP analyzer** (`MDWL_PHP_Analyzer`): works on `token_get_all()` tokens and never runs code.
+  - Follows request input (`$_GET`, `$_POST`, `$_REQUEST`, `$_COOKIE`, `$_FILES`, `HTTP_*` headers, `$GLOBALS['_GET']`) through assignments into eval/assert, shell functions and backticks, include/require, callbacks (`call_user_func`, `array_map`, `array_filter` and others, at the right argument), dynamic calls (`$f()`), `create_function` and file writes.
+  - Clears input on sanitizing calls (`intval`, `absint`, `basename`, `sanitize_*`, `esc_*`, `escapeshellarg` and others), casts, `isset()`/`empty()`, a table lookup (`$map[ $_GET['k'] ]`), closures, and a fixed name prefix (`'handle_' . $x`, `WP_PLUGIN_DIR . "/$p"`, `array( __CLASS__, "action_$x" )`).
+  - Recognizes hidden function names (split strings, `strrev`, `str_rot13`), decode chains, long encoded strings, long `\x` escapes and `chr()` chains.
+  - Weak signs are scored together: one alone is never a finding; eval of dynamic code plus an obfuscation sign is high.
+- **JavaScript and HTML** (`MDWL_JS_Analyzer`): executed or written decoded scripts, referrer/user-agent conditional redirects, hidden iframes with a remote source, scripts from bare IP addresses, scripts in SVG images.
+- **File rules** (`MDWL_File_Rules`): double extensions and executable files in uploads (except empty "silence is golden" files), `.htaccess` handlers that make uploads run PHP, PHP in image files (uploads and deep scans also read media files), hidden executable files, `auto_prepend_file`/`auto_append_file` (known firewalls excepted), world-writable PHP files (not on Windows, where permissions mean nothing).
+- **Results** (`MDWL_Detector`):
+  - severity, signature or heuristic, category, reason, line number, file hash, size and scanner version;
+  - snippet: a short window, encoded runs replaced by "[encoded data, N characters]", credentials masked when stored;
+  - a heuristic on a line a signature already explains is dropped; at most 20 findings per file;
+  - fingerprint (path, rule, file hash): a later scan updates the same row, keeps "false positive" and "reviewed", and reopens a resolved finding when the same content returns;
+  - when a file is analyzed again, its old findings that no longer match become resolved;
+  - files larger than the analysis limit are hashed and reported as "not analyzed" (info).
+- **Scanner integration:** unchanged files are analyzed again only when the engine or signature version changes (`analyzed_with`); trusted files (path and sha256) are skipped and their findings resolved; trust ends when the content changes.
+- **Activity log:** `scanner.threat_detected` (critical/high, warning) and `scanner.suspicious_file` (medium, info), one entry per file, only for findings not seen before.
+
+### Tests run (23.2)
+- `tests/integration/test-section23-detection.php`: **28/28 passed**, with WP-Cron and with WooCommerce (Action Scheduler).
+  - 28 malicious samples (24 in a plugin folder, 4 in uploads), all found with the expected severity, match type and category; 17 harmless controls using the same functions, none reported.
+  - Samples are inert text built at runtime (no malware stored in the repository), written only to the sandbox, never executed (tripwire checked).
+- **False positives on real code:** WordPress 7.2 core (wp-admin, wp-includes), WooCommerce, Contact Form 7, ACF Pro and Web Logs itself: 9,156 files analyzed in about 105 s, **0 findings**. The first run reported 49 critical, 4 high and 5 medium; every rule behind them was corrected (callback argument position, table lookups, fixed prefixes, closures, `new $class`, iframe without a remote source, the signature file matching itself) and each correction has a harmless control in the test.
+- `test-section23-scanner.php` (23.1): 61/61, twice. Plugins scan 63–70 s first time (now also analyzed), 5.1–5.5 s again; peak memory 70 MB (WP-Cron), 106 MB (WooCommerce).
+- **Mutations: 18/18 caught**, after four test controls were added for the first-round survivors (sanitizer, `isset()`, encoded run in snippet, iframe without a remote source). Masking moved to one place (`add_result()`), which is the one mutated.
+
+### Known limitations (23.2)
+- Heuristics read one file at a time: input passed between files or through functions is not followed. Signatures and file rules cover the common one-file backdoors.
+- The bundled signature list is small (20) and updated only with plugin releases; there is no remote feed (by design, see PROJECT.md).
+- Encrypted or heavily packed malware with no decoder in the file is found only by the encoding signs (low or medium) or a sha256 signature.
+- JavaScript checks are patterns, not a parser; minified code is matched as text.
+- About 87 files/s for a first analysis on this machine.
+
+### 23.1 Done: foundation
+- **Schema 1.3.0:**
+  - 7 tables (`scan_jobs`, `scan_results`, `file_integrity`, `trusted_files`, `scan_exclusions`, `malware_signatures`, `scan_actions`);
+  - the `mdwl_run_scans` and `mdwl_manage_threats` capabilities;
+  - the real dev site upgraded through the normal path.
+- **Access:** `MDWL_Scanner::can()` requires the capability; on Multisite it also requires a super administrator, because files are shared by every site. Scans start only from the main site.
+- **Paths** (`MDWL_Scan_Paths`):
+  - only directories WordPress is configured to use (core, wp-content, plugins, mu-plugins, themes, uploads) and custom directories inside them;
+  - everything is compared after `realpath()`;
+  - `..`, NUL bytes, look-alike prefixes (`/www2` vs `/www`) and paths outside WordPress are refused;
+  - `validate_file()` also refuses links and any path that differs from its real path; 23.4 will use it before every file action.
+- **Scan types:**
+  - core: root files plus wp-admin and wp-includes;
+  - plugins, themes, uploads and custom;
+  - quick: code and configuration files, cached hashes;
+  - full;
+  - deep: every file type, re-hashed, 4× size limit;
+  - nested directories are never walked twice.
+- **Walker** (`MDWL_File_Walker`):
+  - its position is a small array saved after every 50 entries, so a scan resumes after a crash, repeating at most 50 entries;
+  - symbolic links are reported as information and never followed;
+  - unreadable directories are reported;
+  - exclusions (paths and globs) skip whole directories.
+- **Hashing** (`MDWL_File_Hashes`):
+  - md5 and sha256 from one 1 MB-chunked read, so files are never loaded whole;
+  - the first scan becomes the baseline, so nothing is reported as "new";
+  - later scans report new, modified and permission-changed files;
+  - a file with the same size and modification time reuses its hashes (deep scans re-hash);
+  - one query per chunk reads the baseline, and one marks unchanged files.
+- **Jobs** (`MDWL_Scanner`):
+  - one scan at a time, and simultaneous starts back off;
+  - background batches through Action Scheduler when available, otherwise WP-Cron;
+  - each batch claims the job, so two workers never run it, and takes over a claim older than 3 time limits;
+  - each batch is limited by time (default 20 s), files (default 200) and 75% of the memory limit, and always moves at least one chunk forward;
+  - a watchdog event resumes a broken chain after 10 minutes;
+  - administrators can cancel and resume;
+  - a damaged saved position or options fail the scan cleanly;
+  - deactivation removes queued batches, and the scan can be resumed later;
+  - scanned files are opened for reading only, never included or executed (tested with a tripwire file).
+- **Settings:** bounded values; custom directories validated; extensions cleaned; changes recorded with old and new values.
+- **Activity log events:** scan started, completed (with counts), failed, cancelled; settings changed.
+
+### Tests run
+- `tests/integration/test-section23-scanner.php`: **61/61 passed**, twice:
+  - with WooCommerce active (Action Scheduler runs the batches);
+  - with WP-Cron.
+
+  The 2 symbolic-link checks are skipped on this machine, because Windows without Developer Mode cannot create links.
+- Timed scan of the sandbox's installed plugins:
+
+| Measure | Result |
+|---|---|
+| First scan | 6,087 files hashed (57 MB), 1,030 non-code files skipped, 53 s in 15 batches |
+| Rescan with cached hashes | 4.5–5.3 s (was 49 s before the per-chunk queries) |
+| Peak memory | 44 MB (WP-Cron), 81 MB (WooCommerce loaded) |
+
+- **Mutations:** 12/12 caught:
+  - look-alike prefix;
+  - `..` accepted;
+  - NUL byte;
+  - nested roots;
+  - two workers;
+  - duplicate scans;
+  - cancel leaves batches;
+  - time limit ignored;
+  - deep scan reuses stale hashes;
+  - permission change missed;
+  - non-recursive root descends;
+  - damaged state/options. This one was missed at first: the `try/catch` also failed the damaged position, so a damaged-options check was added.
+- **Regression:** every earlier suite passes.
+  - Three assertions that hard-coded 7 tables, 6 capabilities and schema 1.2.0 now read the values from the code.
+  - Counts: P1 36, P2 120, P3 115, P4 96, P5 121, P6 84 + 84, P7 81, P8 55, P9 159, Section 22 65, multisite 42, performance 21.
+- The real-site snapshot is unchanged after the suite: 14 tables and 8 administrator capabilities, after the upgrade.
+
+### Security review
+- No scanned file is ever included, required or evaluated: reads only (`fopen` in `rb` mode, `stat`, `scandir`).
+- Every path comes from `scandir()` under a real root or from validated settings. Nothing comes from request input yet: the admin endpoints come in 23.4.
+- Snippets stored with findings will go through `MDWL_Privacy::mask_string()`.
+- There are no external requests yet: official checksums come in 23.3, and can be switched off.
+
+### Known limitations (23.1)
+- Symbolic-link handling is implemented but untested on this machine (no Developer Mode).
+- A file added to or removed from a directory between two batches can shift the walker's position in that directory by one entry until the next scan (noted with `ponytail:`).
+- The first scan of a large site is bound by disk and one insert per file: about 115 files/s here.
+- Extra theme directories from `register_theme_directory()` are scanned only when added as custom directories.
+- Scanner tables are created on every site of a network but used only on the main site.
+
+## Phase 10: Multisite, Security and Performance
+
+### Done
+- **Multisite isolation:**
+  - each site has its own tables, and every row stores `blog_id`;
+  - `MDWL_Database::ready()` stops all logging, email logging included, on sites where Web Logs is not set up (for example, a site created while the plugin was not network-active);
+  - the per-request de-duplication fingerprint includes `blog_id`;
+  - the discovery option cache resets on `switch_blog`.
+- **Network events:**
+  - `network.site_created` and `network.site_deleted` always go to the main site's log;
+  - a deleted site's Web Logs tables are dropped together with its other tables;
+  - `user.removed_from_site` is recorded in the affected site's log;
+  - super admin grant and revoke are recorded in the main site's log.
+- **Network Admin → Web Logs** (`admin/class-network-page.php`):
+  - for super administrators only (`manage_network_options`);
+  - per-site counts, 50 sites per page, with links to each site's own Web Logs;
+  - counts only, never entry text;
+  - every `switch_to_blog` is restored in a `finally` block.
+- **Translations:**
+  - event labels are registered once `after_setup_theme` fires, through `MDWL_Logger::register_events()`, which removes 173 early translation calls and so the WordPress 6.7+ "translation loading triggered too early" notice;
+  - an event logged earlier still flushes the queued registrations first, so it keeps its category and label.
+- **Performance:**
+  - an event's metadata is written in one multi-row INSERT, so each event costs 2 queries in total;
+  - the Logs screen loads a page's users with one query and remembers deleted users: 103 → 8 queries;
+  - the user filter dropdown uses one `get_users()` call.
+- **Readiness:**
+  - WooCommerce note strings go through `translate()`, not `__()` with WooCommerce's text domain;
+  - the raw `$_GET` read in the notice loop is sanitized;
+  - readme.txt gains Installation, FAQ and multisite privacy text;
+  - `WC tested up to: 11.1.2`;
+  - `.distignore`, `.gitignore` and `README.md` added.
+- **GitHub push protection:** fake credentials in tests are now built at runtime, so no secret-shaped literal is committed.
+
+### Tests run
+- `tests/integration/test-phase10-multisite.php`: **42/42** on a subdirectory network (sandbox, Contact Form 7 network-active).
+- `tests/performance/test-phase10-performance.php`: **21/21**. Measured on this machine (Windows, MySQL 8.4; every insert is committed to disk):
+
+| Measure | Result |
+|---|---|
+| Front-end page view | 14 queries in total, **0 by Web Logs** |
+| Translations before `after_setup_theme` | **0** |
+| Logging 5,000 events | 14.5 ms and 2.00 queries per event; peak memory 46 MB |
+| List queries on 200,000 entries | 1–66 ms; free-text search 623 ms |
+| Overview data | 189 ms |
+| Logs screen | 46 ms, 8 queries (50 distinct users, most deleted) |
+| Export | 10 batches of 500 in 32 ms |
+| Cleanup | 5,000 old entries in 5 batches, 554 ms; no orphaned metadata |
+
+- Phase 2: 120/120, with 2 new checks: deferred registration, and metadata types in the single insert.
+- Every earlier suite still passes:
+  - P1: 36;
+  - P2: 118 before the new checks;
+  - P3: 115;
+  - P4: 96;
+  - P5: 121;
+  - P6: 84 with HPOS, 84 with posts storage;
+  - P7: 81;
+  - P8: 55;
+  - P9: 159;
+  - Section 22: 65.
+- The real-site snapshot is unchanged against the baseline.
+- **Mutations:**
+  - multisite: 9/9 caught;
+  - translation and performance: see the run below.
+
+### Security review
+- Static review of the 36 shipped PHP files found:
+  - no PHP 8-only syntax;
+  - no missing ABSPATH guards;
+  - no external URLs;
+  - no debug output.
+- Accepted with justification:
+  - `set_time_limit` in long export and cleanup batches;
+  - `php://output` for downloads;
+  - `unserialize` with `allowed_classes => false`.
+- The network page checks its capability before reading anything, and site administrators cannot reach another site's screens or entries.
+
+### Known limitations
+- Tested only on PHP 8.4, WordPress 7.2 and MySQL 8.4. `Requires PHP: 7.4` is based on a static syntax check. The Plugin Check plugin was not run.
+- Archiving, spamming or deactivating a site is not recorded yet.
+- Actions in Network Admin land in the main site's log, because Network Admin runs in the main site's context.
+- Free-text search scans the table: 0.6 s on 200,000 entries. It is acceptable, but other filters are faster.
+- There is no POT file: there is no wp-cli here, and WordPress.org builds translations from the code.
 
 ## Section 22: Third-Party Plugin Logs
 

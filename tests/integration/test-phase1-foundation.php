@@ -107,7 +107,7 @@ delete_option( 'mdwlx_not_ours' );
 
 // 11. Multisite: deleting a site drops its plugin tables too.
 $dropped = MDWL_Activator::drop_site_tables( array( 'core_table' ) );
-check( 'wpmu_drop_tables adds all 7 tables', 8 === count( $dropped ) && in_array( MDWL_Database::table( 'logs' ), $dropped, true ) );
+check( 'wpmu_drop_tables adds every plugin table', count( MDWL_Database::TABLES ) + 1 === count( $dropped ) && in_array( MDWL_Database::table( 'logs' ), $dropped, true ) );
 check( 'hooks registered', false !== has_action( 'plugins_loaded', array( 'MDWL_Database', 'maybe_upgrade' ) ) && false !== has_filter( 'wpmu_drop_tables', array( 'MDWL_Activator', 'drop_site_tables' ) ) );
 
 mdwl_test_finish();

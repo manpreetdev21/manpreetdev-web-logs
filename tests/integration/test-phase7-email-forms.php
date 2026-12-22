@@ -125,7 +125,7 @@ $render = function ( $page, $get = array() ) {
 };
 
 // ================================================================ Setup.
-check( 'schema 1.2.0 with email details column', '1.2.0' === get_option( MDWL_Database::VERSION_OPTION ) && in_array( 'details', $wpdb->get_col( "SHOW COLUMNS FROM $emails" ), true ) );
+check( 'schema current (1.2.0 or later) with email details column', MDWL_Database::SCHEMA_VERSION === get_option( MDWL_Database::VERSION_OPTION ) && version_compare( MDWL_Database::SCHEMA_VERSION, '1.2.0', '>=' ) && in_array( 'details', $wpdb->get_col( "SHOW COLUMNS FROM $emails" ), true ) );
 check( 'wp_mail() is core\'s own', '' === MDWL_Email_Monitor::wp_mail_replaced_by() );
 check( 'email monitor hooked last on wp_mail and pre_wp_mail', PHP_INT_MAX === has_filter( 'wp_mail', array( 'MDWL_Email_Monitor', 'attempt' ) ) && PHP_INT_MAX === has_filter( 'pre_wp_mail', array( 'MDWL_Email_Monitor', 'short_circuit' ) ) );
 

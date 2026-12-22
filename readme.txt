@@ -4,7 +4,7 @@ Tags: activity log, audit log, security, email log, woocommerce
 Requires at least: 6.0
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 1.0.0
+Stable tag: 1.1.0
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -73,5 +73,11 @@ Deactivating the plugin never deletes data. Uninstalling keeps all logs unless a
 
 == Changelog ==
 
+= 1.1.0 =
+* Multisite: per-site logs and isolation, a network overview for super administrators, and site created/deleted events.
+* No more "translation loading triggered too early" notice on WordPress 6.7+.
+* Faster logging (2 queries per event) and a lighter Logs screen.
+* Installation and FAQ sections in this readme.
+
 = 1.0.0 =
-* In development. Done so far: database foundation, the central logger with privacy masking, automatic plugin discovery, WordPress core monitoring, the admin dashboard with export, WooCommerce monitoring, email and Contact Form 7 monitoring, the ACF integration (WPForms, Gravity Forms, Elementor and WooCommerce Bookings integrations written, testing pending), email alerts, retention cleanup and email log export, third-party log detection and import (adapters, Action Scheduler, Integration Assistant), restyled admin screens, Multisite support (per-site logs, network overview, site events), performance and WordPress.org readiness work.
+* In development. Done so far: database foundation, the central logger with privacy masking, automatic plugin discovery, WordPress core monitoring, the admin dashboard with export, WooCommerce monitoring, email and Contact Form 7 monitoring, the ACF integration (WPForms, Gravity Forms, Elementor and WooCommerce Bookings integrations written, testing pending), email alerts, retention cleanup and email log export, third-party log detection and import (adapters, Action Scheduler, Integration Assistant), restyled admin screens.

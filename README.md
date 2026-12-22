@@ -6,7 +6,7 @@ Free, GPL-2.0-or-later, no external services, no tracking.
 
 - **Author:** Manpreet Singh
 - **Slug / text domain:** `manpreetdev-web-logs`
-- **Version:** 1.0.0 (in development, not yet published)
+- **Version:** 1.1.0 (in development, not yet published)
 
 ## Features
 

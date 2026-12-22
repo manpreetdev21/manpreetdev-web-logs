@@ -9,7 +9,7 @@ Free, GPL-2.0-or-later WordPress activity monitoring and audit logging plugin.
 | Slug / text domain | `manpreetdev-web-logs` |
 | Main file | `manpreetdev-web-logs.php` |
 | Code prefix | `MDWL_` (classes, constants), `mdwl_` (options, hooks, tables, capabilities) |
-| Version | 1.0.0 (in development) |
+| Version | 1.1.0 (in development) |
 
 No paid services, license keys, tracking or mandatory external APIs.
 
@@ -141,7 +141,7 @@ Each phase ends with: PHP lint, automated tests, a security/permissions review, 
    - **Section 22 (added by the user on 2026-12-22, mandatory):** automatic third-party plugin log detection and monitoring. Plugins are detected and profiled from their public registrations. Their own logging systems are detected through public, documented interfaces only. Two modes: live monitoring, and importing existing logs through documented interfaces, with the original timestamps and the records marked as imported. A standard adapter architecture routes everything through the central logger and its privacy rules. Coverage statuses: Fully Supported, Partially Supported, Generic Monitoring, Log Import Supported, Unsupported, Error. An integration assistant screen shows each unknown plugin's coverage. Imported events never trigger alerts. Never run unknown plugin code, read private files or tables, or change third-party logs. Implemented on 2026-12-22 after Phase 9 (see IMPLEMENTATION-STATUS.md, "Section 22").
 
      **Developer adapters.** Extend `MDWL_Adapter`, implement `key()`, `label()` and `plugins()`, and override what applies: `available()`, `tested()`, `register()` (wrap callbacks with `$this->guarded( 'method' )`), `coverage()`, `log_interfaces()`, `can_import()` and `import_batch( $cursor, $limit )`. An import batch returns records with `created_at` (UTC, original), a stable `import_id` and `source`. Then `add_action( 'mdwl_register_adapters', fn() => MDWL_Adapters::add( new My_Adapter() ) );`. Record only through `MDWL_Logger::log()`; imports go through `MDWL_Adapters` and `MDWL_Logger::import()`.
-10. **Multisite, security, performance:** network overview, isolation tests, load tests, Plugin Check, WordPress.org readiness.
+10. **Multisite, security, performance:** network overview, isolation tests, load tests, Plugin Check, WordPress.org readiness. ✅ (see IMPLEMENTATION-STATUS.md; Plugin Check itself not run, see there)
 
 ## Running tests
 
@@ -174,3 +174,23 @@ The tests use the real local WordPress database through `tests/bootstrap.php`. T
 The Phase 3 test creates a temporary fixture plugin, `wp-content/plugins/mdwl-fixture-shop/`, with a real header. While the test runs it appears in the site's Plugins screen. It is made to look active through a filter, never by writing `active_plugins`. **Posts, terms and options are not covered by the test prefix**: they go into the real `wp_posts` / `wp_terms` / `wp_options` tables. The test's cleanup removes every post of the fixture post types, the fixture's options and transients, the core post and category it creates, and its cron event. After two consecutive runs the site was checked and nothing was left.
 
 The Phase 4 test creates real users, posts, a page, an attachment, terms and comments, and changes real options: blog name, admin email, registration settings, a theme mod and a widget option. Every object is tracked and deleted, and every option is restored, by the cleanup. It activates, deactivates and deletes a temporary plugin, `wp-content/plugins/mdwl-fixture-p4/`, and restores `active_plugins` afterwards. It blocks outgoing mail in its own process (`pre_wp_mail`), so no notification is sent. The real site's theme is never switched; theme events are fired through their hooks.
+
+## Section 23: Malware scanner (user-added, mandatory)
+
+Built in sub-phases. Each one is tested and reported, then waits for the go-ahead.
+
+| Sub-phase | Scope | Status |
+|---|---|---|
+| 23.1 | Tables (schema 1.3.0), capabilities, authorized paths and path validation, resumable walker, streamed hashing and integrity baseline, scan jobs (background batches, time and memory budget, claim, cancel, resume, watchdog, duplicate prevention), settings, scan events | ✅ |
+| 23.2 | Detection engine: PHP analyzer (tokens, multiple indicators, never one keyword), JavaScript analyzer, signature matcher with the bundled signature file, uploads checks, file names and permissions, masked snippets with line numbers. Safe fixtures built at runtime, and false-positive measurement on real plugins | ✅ |
+| 23.3 | Integrity: core checksums (api.wordpress.org), plugin checksums (downloads.wordpress.org), "could not verify" when none exist, baseline changes (new, modified, deleted, permissions), sensitive files (wp-config.php, .htaccess), trusted files | ✅ |
+| 23.4 | Admin: **Malware Scanner** menu (Overview, Start New Scan with progress, Scan History, Detected Threats, File Integrity, Trusted Files, Excluded Files, Settings), detection reports, and threat actions (review, false positive, trust, exclude, download, details, compare, quarantine and restore, delete) with capability, nonce, confirmation and activity log | ⏳ |
+| 23.5 | Schedules (full and integrity scans separately), alerts without repeats, retention, multisite checks | ⏳ |
+| 23.6 | Large-site and hostile-input tests, mutations, security review, documentation, readme | ⏳ |
+
+Defaults chosen when the user said "go ahead" without choosing:
+- **Official checksums:** fetched from WordPress.org. Only the WordPress version and locale, and plugin slugs and versions, are sent, never files or code. This is disclosed, and can be switched off in the scanner settings.
+- **Delete and quarantine:** included in 23.4, as explicit administrator actions only. Nothing is ever deleted, changed or quarantined automatically.
+- **Signatures:** a local file shipped and updated with plugin releases, plus a documented filter so code can add signatures. There is no remote signature feed.
+
+Files: `scanner/class-scan-paths.php`, `scanner/class-file-walker.php`, `scanner/class-file-hashes.php`, `scanner/class-scanner.php`. Tests: `tests/integration/test-section23-scanner.php`, run in the sandbox once with Action Scheduler (WooCommerce active) and once with WP-Cron.

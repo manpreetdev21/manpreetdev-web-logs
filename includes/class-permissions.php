@@ -16,6 +16,8 @@ class MDWL_Permissions {
 	const MANAGE_SETTINGS     = 'mdwl_manage_settings';
 	const MANAGE_ALERTS       = 'mdwl_manage_alerts';
 	const DELETE_LOGS         = 'mdwl_delete_logs';
+	const RUN_SCANS           = 'mdwl_run_scans';
+	const MANAGE_THREATS      = 'mdwl_manage_threats';
 
 	const CAPS = array(
 		self::VIEW_LOGS,
@@ -24,6 +26,8 @@ class MDWL_Permissions {
 		self::MANAGE_SETTINGS,
 		self::MANAGE_ALERTS,
 		self::DELETE_LOGS,
+		self::RUN_SCANS,
+		self::MANAGE_THREATS,
 	);
 
 	/** Grant every plugin capability to the administrator role on the current site. Idempotent. */

@@ -184,6 +184,20 @@ check( 'network overview: back on the main site, no PHP errors', 1 === get_curre
 $stats2 = on_site( $s2, array( 'MDWL_Network_Page', 'site_stats' ) );
 check( 'site statistics count that site\'s entries and emails', $stats2 && $stats2['total'] === (int) on_site( $s2, function () use ( $wpdb ) { return $wpdb->get_var( "SELECT COUNT(*) FROM {$wpdb->prefix}mdwl_logs" ); } ) && 1 === $stats2['emails'] );
 
+// ================================================================ Network user events.
+$member = wpmu_create_user( 'mdwl_member', 'Member-pass-123', 'member@example.test' );
+add_user_to_blog( $s2, $member, 'editor' );
+remove_user_from_blog( $member, $s2 );
+$count_on = function ( $site, $key ) use ( $wpdb ) {
+	return (int) on_site( $site, function () use ( $wpdb, $key ) { return $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM {$wpdb->prefix}mdwl_logs WHERE event_key = %s", $key ) ); } );
+};
+check( 'user removed from a site: recorded in that site\'s log only', 1 === $count_on( $s2, 'user.removed_from_site' ) && 0 === $count_on( 1, 'user.removed_from_site' ) );
+grant_super_admin( $member );
+revoke_super_admin( $member );
+$sa = $wpdb->get_col( "SELECT event_key, status FROM {$wpdb->prefix}mdwl_logs WHERE event_key IN ('security.super_admin_granted','security.super_admin_revoked') ORDER BY id", 1 );
+check( 'super admin granted (warning) and revoked: recorded in the main site\'s log', 2 === count( $sa ) && 'warning' === $sa[0] && 0 === $count_on( $s2, 'security.super_admin_granted' ) );
+check( 'network user events store no password', 0 === (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$wpdb->prefix}mdwl_logs l JOIN {$wpdb->prefix}mdwl_log_meta m ON m.log_id = l.id WHERE m.meta_value LIKE '%Member-pass-123%'" ) );
+
 // ================================================================ Site deletion, deactivation, uninstall.
 $s4 = on_site( $s2, function () use ( $super ) { return wp_insert_site( array( 'domain' => 'mdwl-sandbox.test', 'path' => '/four/', 'title' => 'Site Four', 'user_id' => $super->ID ) ); } );
 check( 'site created from another site\'s context: recorded in the main site\'s log, not there', 1 === (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM {$wpdb->prefix}mdwl_logs WHERE event_key = 'network.site_created' AND object_id = %s", (string) $s4 ) ) && 0 === (int) on_site( $s2, function () use ( $wpdb ) { return $wpdb->get_var( "SELECT COUNT(*) FROM {$wpdb->prefix}mdwl_logs WHERE event_key = 'network.site_created'" ); } ) );

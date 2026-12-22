@@ -13,7 +13,7 @@ defined( 'ABSPATH' ) || exit;
 class MDWL_Database {
 
 	/** Bump when the schema changes; dbDelta() applies additive changes on upgrade. */
-	const SCHEMA_VERSION = '1.2.0';
+	const SCHEMA_VERSION = '1.5.0';
 
 	const VERSION_OPTION  = 'mdwl_db_version';
 	const SETTINGS_OPTION = 'mdwl_settings';
@@ -30,6 +30,14 @@ class MDWL_Database {
 		'plugins',
 		'plugin_capabilities',
 		'email_logs',
+		// Malware scanner (Section 23). ponytail: created on every site like the rest; only the main site uses them.
+		'scan_jobs',
+		'scan_results',
+		'file_integrity',
+		'trusted_files',
+		'scan_exclusions',
+		'malware_signatures',
+		'scan_actions',
 	);
 
 	/**
@@ -158,6 +166,13 @@ class MDWL_Database {
 		$plugins     = self::table( 'plugins' );
 		$plugin_caps = self::table( 'plugin_capabilities' );
 		$email_logs  = self::table( 'email_logs' );
+		$scan_jobs   = self::table( 'scan_jobs' );
+		$results     = self::table( 'scan_results' );
+		$integrity   = self::table( 'file_integrity' );
+		$trusted     = self::table( 'trusted_files' );
+		$exclusions  = self::table( 'scan_exclusions' );
+		$signatures  = self::table( 'malware_signatures' );
+		$actions     = self::table( 'scan_actions' );
 
 		return array(
 			"CREATE TABLE $logs (
@@ -297,6 +312,139 @@ class MDWL_Database {
   KEY source_created (source,created_at),
   KEY related_object (related_object_type,related_object_id),
   KEY request_id (request_id)
+) $c;",
+			"CREATE TABLE $scan_jobs (
+  id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+  scan_type varchar(20) NOT NULL,
+  status varchar(20) NOT NULL DEFAULT 'queued',
+  trigger_type varchar(20) NOT NULL DEFAULT 'manual',
+  user_id bigint(20) unsigned NOT NULL DEFAULT 0,
+  roots longtext NULL,
+  options longtext NULL,
+  state longtext NULL,
+  claimed_by varchar(32) NOT NULL DEFAULT '',
+  files_scanned int(10) unsigned NOT NULL DEFAULT 0,
+  files_analyzed int(10) unsigned NOT NULL DEFAULT 0,
+  files_skipped int(10) unsigned NOT NULL DEFAULT 0,
+  files_new int(10) unsigned NOT NULL DEFAULT 0,
+  files_modified int(10) unsigned NOT NULL DEFAULT 0,
+  files_deleted int(10) unsigned NOT NULL DEFAULT 0,
+  detections int(10) unsigned NOT NULL DEFAULT 0,
+  errors int(10) unsigned NOT NULL DEFAULT 0,
+  bytes_scanned bigint(20) unsigned NOT NULL DEFAULT 0,
+  batches int(10) unsigned NOT NULL DEFAULT 0,
+  scanner_version varchar(20) NOT NULL DEFAULT '',
+  last_error text NULL,
+  started_at datetime NULL DEFAULT NULL,
+  heartbeat_at datetime NULL DEFAULT NULL,
+  finished_at datetime NULL DEFAULT NULL,
+  created_at datetime NOT NULL,
+  PRIMARY KEY  (id),
+  KEY status (status),
+  KEY created_at (created_at)
+) $c;",
+			"CREATE TABLE $results (
+  id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+  job_id bigint(20) unsigned NOT NULL,
+  path_hash char(40) NOT NULL,
+  file_path text NOT NULL,
+  file_type varchar(20) NOT NULL DEFAULT '',
+  area varchar(20) NOT NULL DEFAULT '',
+  category varchar(50) NOT NULL,
+  signature_id varchar(100) NOT NULL DEFAULT '',
+  threat_name varchar(255) NOT NULL DEFAULT '',
+  severity varchar(20) NOT NULL DEFAULT 'info',
+  match_type varchar(20) NOT NULL DEFAULT 'heuristic',
+  reason text NOT NULL,
+  line_number int(10) unsigned NOT NULL DEFAULT 0,
+  snippet text NULL,
+  file_size bigint(20) unsigned NOT NULL DEFAULT 0,
+  file_mtime int(10) unsigned NOT NULL DEFAULT 0,
+  file_hash char(64) NOT NULL DEFAULT '',
+  fingerprint char(40) NOT NULL DEFAULT '',
+  status varchar(20) NOT NULL DEFAULT 'open',
+  scanner_version varchar(20) NOT NULL DEFAULT '',
+  created_at datetime NOT NULL,
+  updated_at datetime NOT NULL,
+  PRIMARY KEY  (id),
+  KEY job_id (job_id),
+  KEY status_severity (status,severity),
+  KEY path_hash (path_hash),
+  KEY fingerprint (fingerprint)
+) $c;",
+			"CREATE TABLE $integrity (
+  id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+  path_hash char(40) NOT NULL,
+  file_path text NOT NULL,
+  area varchar(20) NOT NULL DEFAULT '',
+  component varchar(191) NOT NULL DEFAULT '',
+  file_size bigint(20) unsigned NOT NULL DEFAULT 0,
+  file_mtime int(10) unsigned NOT NULL DEFAULT 0,
+  file_perms varchar(4) NOT NULL DEFAULT '',
+  md5 char(32) NOT NULL DEFAULT '',
+  sha256 char(64) NOT NULL DEFAULT '',
+  status varchar(20) NOT NULL DEFAULT 'baseline',
+  analyzed_with varchar(40) NOT NULL DEFAULT '',
+  last_job_id bigint(20) unsigned NOT NULL DEFAULT 0,
+  first_seen_at datetime NOT NULL,
+  last_seen_at datetime NOT NULL,
+  changed_at datetime NULL DEFAULT NULL,
+  PRIMARY KEY  (id),
+  UNIQUE KEY path_hash (path_hash),
+  KEY area_component (area,component),
+  KEY status (status),
+  KEY last_job_id (last_job_id)
+) $c;",
+			"CREATE TABLE $trusted (
+  id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+  path_hash char(40) NOT NULL,
+  file_path text NOT NULL,
+  sha256 char(64) NOT NULL DEFAULT '',
+  reason text NULL,
+  user_id bigint(20) unsigned NOT NULL DEFAULT 0,
+  created_at datetime NOT NULL,
+  PRIMARY KEY  (id),
+  KEY path_hash (path_hash)
+) $c;",
+			"CREATE TABLE $exclusions (
+  id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+  pattern varchar(255) NOT NULL,
+  pattern_type varchar(20) NOT NULL DEFAULT 'path',
+  reason text NULL,
+  user_id bigint(20) unsigned NOT NULL DEFAULT 0,
+  created_at datetime NOT NULL,
+  PRIMARY KEY  (id),
+  KEY pattern_type (pattern_type)
+) $c;",
+			"CREATE TABLE $signatures (
+  id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+  signature_id varchar(100) NOT NULL,
+  name varchar(255) NOT NULL,
+  signature_type varchar(20) NOT NULL DEFAULT 'regex',
+  pattern longtext NOT NULL,
+  file_types varchar(255) NOT NULL DEFAULT '',
+  category varchar(50) NOT NULL DEFAULT '',
+  severity varchar(20) NOT NULL DEFAULT 'high',
+  description text NULL,
+  source varchar(50) NOT NULL DEFAULT 'bundled',
+  version varchar(20) NOT NULL DEFAULT '',
+  is_enabled tinyint(1) NOT NULL DEFAULT 1,
+  updated_at datetime NOT NULL,
+  PRIMARY KEY  (id),
+  UNIQUE KEY signature_id (signature_id)
+) $c;",
+			"CREATE TABLE $actions (
+  id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+  result_id bigint(20) unsigned NOT NULL DEFAULT 0,
+  job_id bigint(20) unsigned NOT NULL DEFAULT 0,
+  action varchar(30) NOT NULL,
+  file_path text NULL,
+  user_id bigint(20) unsigned NOT NULL DEFAULT 0,
+  details longtext NULL,
+  created_at datetime NOT NULL,
+  PRIMARY KEY  (id),
+  KEY result_id (result_id),
+  KEY created_at (created_at)
 ) $c;",
 		);
 	}

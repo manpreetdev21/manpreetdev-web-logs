@@ -30,6 +30,7 @@ class MDWL_Deactivator {
 	public static function clear_scheduled_events() {
 		if ( function_exists( 'as_unschedule_all_actions' ) ) {
 			as_unschedule_all_actions( 'mdwl_send_alerts', array(), 'mdwl' ); // Alert sends queued with Action Scheduler.
+			as_unschedule_all_actions( 'mdwl_scan_batch' ); // By hook: with a group, Action Scheduler would only match actions without arguments. Scan batches; a running scan can be resumed after reactivation.
 		}
 		$crons = _get_cron_array();
 		if ( empty( $crons ) ) {

@@ -247,7 +247,7 @@ check( 'Security Monitoring: figures, disclaimer and security events only', fals
 $html = page( 'mdwl-themes' );
 check( 'Theme Monitor lists installed themes with the active one', false !== strpos( $html, esc_html( wp_get_theme()->get( 'Name' ) ) ) && false !== strpos( $html, 'Active' ) );
 $html = page( 'mdwl-database' );
-check( 'Database & Retention shows storage of all 7 tables', 7 === substr_count( $html, '<code>' . $wpdb->prefix . 'mdwl_' ) && false !== strpos( $html, 'activity log entries' ) );
+check( 'Database & Retention shows storage of every table', count( MDWL_Database::TABLES ) === substr_count( $html, '<code>' . $wpdb->prefix . 'mdwl_' ) && false !== strpos( $html, 'activity log entries' ) );
 $html = page( 'mdwl-integrations' );
 check( 'Integrations: WooCommerce, Contact Form 7 and ACF specialized, the untested ones marked so, none planned', false !== strpos( $html, 'WooCommerce' ) && 3 <= substr_count( $html, 'Fully supported (tested)' ) && 4 === substr_count( $html, 'Integration added, not yet tested with this plugin' ) && false === strpos( $html, 'Planned (phase' ) );
 

@@ -255,7 +255,7 @@ delete_transient( MDWL_Database::FAILED_TRANSIENT );
 // ---------------------------------------------------------------- Permissions.
 $admin_role  = get_role( 'administrator' );
 $editor_role = get_role( 'editor' );
-check( 'caps: administrator has all 6', 6 === count( array_filter( MDWL_Permissions::CAPS, array( $admin_role, 'has_cap' ) ) ) );
+check( 'caps: administrator has every plugin capability', count( MDWL_Permissions::CAPS ) === count( array_filter( MDWL_Permissions::CAPS, array( $admin_role, 'has_cap' ) ) ) );
 check( 'caps: editor has none', ! $editor_role || 0 === count( array_filter( MDWL_Permissions::CAPS, array( $editor_role, 'has_cap' ) ) ) );
 if ( $admin ) {
 	$u = new WP_User( $admin->ID );
@@ -271,6 +271,17 @@ check( 'upgrade 1.0.0→current: succeeds', true === MDWL_Database::maybe_upgrad
 check( 'upgrade: source_method column added', in_array( 'source_method', $wpdb->get_col( "SHOW COLUMNS FROM $logs" ), true ) );
 check( 'upgrade: capabilities granted', get_role( 'administrator' )->has_cap( MDWL_Permissions::VIEW_LOGS ) );
 check( 'upgrade: dbDelta idempotent after upgrade', array() === dbDelta( MDWL_Database::schema(), false ) );
+
+// ---------------------------------------------------------------- Deferred registration and metadata (Phase 10).
+$ast = $GLOBALS['wp_actions']['after_setup_theme'];
+unset( $GLOBALS['wp_actions']['after_setup_theme'] ); // Pretend translations are not ready yet.
+MDWL_Logger::register_events( function () { MDWL_Logger::register_event( 'early.thing_done', array( 'event_category' => 'registered_cat', 'label' => 'Early thing' ) ); } );
+MDWL_Logger::log( array( 'event_key' => 'early.thing_done', 'object_id' => 'e1' ) );
+$GLOBALS['wp_actions']['after_setup_theme'] = $ast;
+check( 'event logged before translations load still gets its registered category', 'registered_cat' === $wpdb->get_var( "SELECT event_category FROM $logs WHERE event_key = 'early.thing_done' ORDER BY id DESC LIMIT 1" ) );
+$mid = MDWL_Logger::log( array( 'event_key' => 'meta.types', 'object_id' => 'm1', 'meta' => array( 'nothing' => null, 'zero' => 0, 'list' => array( 1, 2 ) ) ) );
+$mrows = $wpdb->get_results( $wpdb->prepare( "SELECT meta_key, meta_value FROM {$wpdb->prefix}mdwl_log_meta WHERE log_id = %d ORDER BY meta_key", $mid ), OBJECT_K );
+check( 'metadata in one insert: NULL stays NULL, scalars and arrays kept', 3 === count( $mrows ) && null === $mrows['nothing']->meta_value && '0' === $mrows['zero']->meta_value && '[1,2]' === $mrows['list']->meta_value );
 
 // ---------------------------------------------------------------- Throughput (informational).
 $start = microtime( true );

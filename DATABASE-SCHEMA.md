@@ -1,12 +1,15 @@
 # Database Schema
 
-Schema version: **1.2.0** (`MDWL_Database::SCHEMA_VERSION`, stored per site in the `mdwl_db_version` option).
+Schema version: **1.5.0** (`MDWL_Database::SCHEMA_VERSION`, stored per site in the `mdwl_db_version` option).
 
 | Version | Change |
 |---|---|
 | 1.0.0 | Initial 7 tables (Phase 1) |
 | 1.1.0 | Adds `mdwl_logs.source_method`; grants `mdwl_*` capabilities to administrators (Phase 2). Tested as an upgrade from a 1.0.0 table. |
 | 1.2.0 | Adds `mdwl_email_logs.details` (Phase 7). Applied by `dbDelta()` on the first request after the update; the real dev site was upgraded this way. |
+| 1.3.0 | Adds the 7 malware scanner tables (Section 23.1) and the `mdwl_run_scans` and `mdwl_manage_threats` capabilities. |
+| 1.4.0 | Adds `scan_jobs.files_analyzed` and `file_integrity.analyzed_with` (Section 23.2). Columns only. |
+| 1.5.0 | Adds `scan_jobs.files_deleted` (Section 23.3). Column only. |
 
 - Table names are `{$wpdb->prefix}mdwl_*`, always derived at runtime. On multisite each site has its own tables (`wp_2_mdwl_logs`, …).
 - Created and updated with `dbDelta()`. The schema is checked to be dbDelta-idempotent: running it a second time reports no changes.
@@ -19,7 +22,7 @@ Schema version: **1.2.0** (`MDWL_Database::SCHEMA_VERSION`, stored per site in t
 
 `MDWL_Database::maybe_upgrade()` runs on `plugins_loaded`. When the schema is current it costs one autoloaded option comparison. When the stored version is behind it:
 1. runs `dbDelta()` (adds tables, columns and indexes),
-2. checks that all 7 tables exist,
+2. checks that every table in `MDWL_Database::TABLES` exists (14),
 3. runs versioned data migrations (none yet),
 4. stores the new version.
 
@@ -82,6 +85,27 @@ Each email is written once, with its result. `headers` keeps From, To, Cc and Bc
 `status`: `attempted`, `accepted` (accepted by the mail transport, which does **not** mean delivered), `failed`, `short_circuited` (another plugin handled the mail through `pre_wp_mail`), `delivered` (only when a provider integration confirms delivery).
 Indexes: `created_at`, `(status, created_at)`, `(source, created_at)`, `(related_object_type, related_object_id)`, `request_id`.
 
+### Malware scanner tables (Section 23)
+They are created on every site, but only the main site uses them: on a network, files are shared, so only super administrators scan, from the main site. No file content is stored; scan results keep at most a short, masked code snippet.
+
+- **`mdwl_scan_jobs`**: one row per scan.
+  - Columns: `scan_type` (full, core, plugins, themes, uploads, custom, quick, deep), `status` (queued, running, completed, failed, cancelled), `trigger_type`, `user_id`, `roots` (JSON), `options` (JSON), `state` (the walker's resumable position and, after the walk, the integrity check queue and outcome (`checks.summary`: core and each plugin verified, unverified or disabled; themes unverified), JSON), `claimed_by` and `heartbeat_at` (the batch currently working on it), counters (`files_scanned`, `files_analyzed` (content checked by the detection engine), `files_skipped`, `files_new`, `files_modified`, `files_deleted`, `detections`, `errors`, `bytes_scanned`, `batches`), `scanner_version`, `last_error`, `started_at`, `finished_at`, `created_at`.
+  - Indexes: `status`, `created_at`.
+- **`mdwl_scan_results`**: findings.
+  - Columns: `job_id`, `path_hash` (sha1 of the path), `file_path`, `file_type`, `area`, `category`, `signature_id`, `threat_name`, `severity` (critical, high, medium, low, info), `match_type` (signature, heuristic, integrity, scanner), `reason`, `line_number`, `snippet` (masked), `file_size`, `file_mtime`, `file_hash`, `fingerprint` (path, rule and file hash: a later scan that finds the same thing updates the row instead of adding one), `status` (open, reviewed, false_positive, resolved; a cleaned file's findings become resolved and are reopened if the same content returns; an administrator's decision is kept), `scanner_version`, `created_at`, `updated_at`.
+  - Indexes: `job_id`, `(status, severity)`, `path_hash`, `fingerprint`.
+- **`mdwl_file_integrity`**: the baseline.
+  - Columns: one row per scanned file, with `path_hash` (unique), `file_path`, `area` (core, plugins, themes, uploads, content, custom, other), `component` (plugin or theme folder), `file_size`, `file_mtime`, `file_perms`, `md5`, `sha256`, `status` (baseline, new, modified, unchanged, deleted), `analyzed_with` (engine and signature version that last checked the content: an unchanged file is checked again only when this changes), `last_job_id`, `first_seen_at`, `last_seen_at`, `changed_at`.
+  - Indexes: `(area, component)`, `status`, `last_job_id`.
+- **`mdwl_trusted_files`**: files an administrator approved.
+  - Columns: `path_hash`, `file_path`, `sha256` (trust is tied to that exact content), `reason`, `user_id`, `created_at`.
+- **`mdwl_scan_exclusions`**: excluded paths.
+  - Columns: `pattern`, `pattern_type` (`path`: a file or a directory and everything in it; `glob`: matched against the full path and the file name), `reason`, `user_id`, `created_at`.
+- **`mdwl_malware_signatures`**: the local signature database. `MDWL_Signatures::sync()` replaces the bundled rows when the plugin ships a new signature version (`mdwl_signatures_version` option); extra signatures come from the `mdwl_scanner_signatures` filter and are validated (regex compiles, sha256 is 64 hex characters, known severity).
+  - Columns: `signature_id` (unique), `name`, `signature_type`, `pattern`, `file_types`, `category`, `severity`, `description`, `source`, `version`, `is_enabled`, `updated_at`.
+- **`mdwl_scan_actions`**: what administrators did with findings.
+  - Columns: `result_id`, `job_id`, `action`, `file_path`, `user_id`, `details`, `created_at`.
+
 ## Options
 
 | Option | Purpose |
@@ -94,9 +118,12 @@ Indexes: `created_at`, `(status, created_at)`, `(source, created_at)`, `(related
 | `mdwl_last_scan` | Summary of the last scan: time, counts, duration, or the error |
 | `mdwl_disabled_plugins` | Slugs of plugins with monitoring switched off (autoloaded, read by the logger) |
 | `mdwl_rest_snapshot` | REST namespace → owning component, with the time and active-plugins hash (not autoloaded) |
-| `_transient_mdwl_scan_lock` | Prevents concurrent scans (5 minutes) |
+| `_transient_mdwl_scan_lock` | Prevents concurrent plugin-discovery scans (5 minutes) |
+| `_transient_mdwl_sums_*` | Official checksum files: core for 1 day, plugin releases for 7 days, "not available" for 1 day. Failed requests are not cached. Removed on uninstall with every `mdwl_` transient |
+| `mdwl_signatures_version` | Version of the bundled signatures copied into `mdwl_malware_signatures` |
+| `mdwl_scanner_settings` | Malware scanner settings, not autoloaded: `batch_size` (20–2000, default 200), `time_limit` (5–60 s, default 20), `max_file_mb` (1–50, default 5), `extensions`, `custom_dirs` (validated to sit inside a WordPress directory), `official_checksums` (default on) |
 
-WP-Cron: `mdwl_daily_reconcile` (daily scan). It is scheduled on activation and re-checked on admin_init, and removed on deactivation.
+WP-Cron: `mdwl_daily_reconcile` (daily scan). Malware scans use `mdwl_scan_batch` (through Action Scheduler when available) and `mdwl_scan_watchdog`, both with the job ID as argument; they exist only while a scan runs. It is scheduled on activation and re-checked on admin_init, and removed on deactivation.
 
 Capabilities are stored in the site's roles option, not in plugin tables. They are added on activation or upgrade and removed only by an opt-in uninstall.
 

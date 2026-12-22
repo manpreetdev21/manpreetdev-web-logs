@@ -55,7 +55,10 @@ class MDWL_Plugin {
 		MDWL_Alerts::init();
 		MDWL_Log_Cleanup::init();
 		MDWL_Adapters::init();
+		MDWL_Scanner::init();
+		MDWL_Threats::init();
 		MDWL_Admin::init();
+		MDWL_Scanner_Page::init();
 		if ( is_multisite() ) {
 			MDWL_Network_Page::init();
 		}

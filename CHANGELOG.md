@@ -1,6 +1,72 @@
 # Changelog
 
-## 1.0.0 (unreleased)
+## 1.1.0 (unreleased)
+
+### Section 23.3: File integrity (no screens yet)
+- Core files compared with the official WordPress.org checksums for the installed version and locale: modified (high for PHP and JavaScript), missing, and unexpected files in wp-admin and wp-includes. Bundled themes and plugins in wp-content are not compared.
+- Plugins from WordPress.org compared with their official release checksums: modified, missing and unexpected executable files. Other plugins and all themes are reported as "could not verify", never as clean.
+- When checksums cannot be retrieved or the setting is off, the result says so ("not verified" or "disabled").
+- Only the WordPress version, locale and plugin slugs and versions are sent, with a user agent that does not contain the site address. Checksums are cached; failures are retried on the next scan.
+- Deleted files are marked in the baseline and counted; their findings are resolved.
+- New, changed, permission-changed and deleted configuration files (wp-config.php, .htaccess, .user.ini, php.ini) are reported. wp-config.php one level above WordPress is included where WordPress itself would load it.
+- Trusted files (exact content) are not reported; a finding is resolved when the file matches again.
+- Integrity checks run as the last phase of a scan, one unit per step, and resume across batches. Nothing is repaired or overwritten.
+
+### Section 23.2: Malware detection engine (no screens yet)
+- Signatures: 20 bundled signatures (backdoors, encoded payloads, web shells, uploaders, mailers, injected JavaScript, redirect rules), stored in the local signature table and updated with plugin releases; extra signatures through the `mdwl_scanner_signatures` filter, validated first.
+- PHP analyzer:
+  - reads tokens, not text, and never runs the code;
+  - follows request input through variables to eval, shell commands, includes, callbacks, dynamic calls and file writes;
+  - recognizes hidden function names (split strings, `strrev`, `str_rot13`), decoding chains, long encoded strings and `chr()` chains;
+  - one risky function alone is never a finding; sanitizing calls, casts, `isset()` and fixed name prefixes clear request input.
+- JavaScript and HTML: decoded scripts that are executed or written, conditional redirects, hidden iframes, scripts from IP addresses, scripts in SVG images.
+- File rules: double extensions, executable files and server handlers in uploads, PHP hidden in images, hidden executable files, `auto_prepend_file`, world-writable PHP files.
+- Results: severity, signature or heuristic, line number, short masked snippet (encoded data shortened); stored once per finding, resolved when the file is cleaned, reopened if the same code returns; administrator decisions are kept.
+- Unchanged files are analyzed again only when the engine or signatures change; trusted files are skipped while their content is the same.
+- Activity log: one entry per file with new high-risk or suspicious findings.
+- No findings on WordPress core, WooCommerce, Contact Form 7, ACF Pro or Web Logs itself (9,156 files).
+
+### Section 23.1: Malware scanner foundation (no screens yet)
+- Schema 1.3.0:
+  - 7 scanner tables;
+  - `mdwl_run_scans` and `mdwl_manage_threats` capabilities.
+- Scans:
+  - only directories WordPress is configured to use, and custom directories inside them;
+  - path traversal, look-alike prefixes and NUL bytes are refused;
+  - symbolic links are reported, never followed;
+  - scanned files are only read, never executed.
+- Background batches:
+  - Action Scheduler, or WP-Cron;
+  - with a time, memory and file budget;
+  - resumable position, one worker per scan, a watchdog, cancel and resume;
+  - one scan at a time.
+- Integrity baseline:
+  - md5 and sha256 from one streamed read;
+  - unchanged files reuse stored hashes, so a rescan of 6,087 plugin files takes 5 s instead of 53 s;
+  - new, modified and permission-changed files are detected.
+
+
+### Phase 10: Multisite, security and performance
+- Multisite:
+  - site-specific logs, with nothing written to sites where Web Logs is not set up;
+  - per-site de-duplication and discovery cache;
+  - Network Admin → Web Logs overview for super administrators;
+  - site created and site deleted events in the main site's log.
+- Event type labels are registered once translations may load: no WordPress 6.7+ "translation loading triggered too early" notice.
+- Performance:
+  - an entry's metadata is written in a single insert, so each event now costs 2 queries;
+  - the Logs screen looks up a page's users in one query, including deleted users (103 → 8 queries);
+  - ordinary front-end page views get no extra queries.
+- Readiness:
+  - WooCommerce's own status-note strings use `translate()`, so they are not taken as this plugin's strings;
+  - readme.txt gains Installation and FAQ sections;
+  - `WC tested up to` header;
+  - `.distignore`, `.gitignore` and `README.md`.
+- Tests:
+  - new multisite and performance suites;
+  - fake credentials in tests are built at runtime, so GitHub push protection no longer blocks them.
+
+## 1.0.0 (first commit, not released)
 
 ### Section 22: Third-party plugin logs
 - Adapter architecture: `MDWL_Adapter` and `MDWL_Adapters`, with the `mdwl_register_adapters` action. Existing integrations are reported through it.

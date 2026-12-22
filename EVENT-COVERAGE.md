@@ -24,9 +24,9 @@ Legend: ✅ Supported · 🟡 Partial (with notes) · 🧪 Code written, not yet
 
 | Category | Events | Status |
 |---|---|---|
-| Users | `user.registered` (self sign-up), `user.created` (by another user), `user.updated` (login, email, display name, nicename, URL), `user.deleted` (with reassignment), `user.removed_from_site`, `user.role_changed`, `user.capabilities_changed`, `user.password_changed`, `user.login`, `user.logout` | ✅ Email addresses are stored partially redacted (`j***@example.com`); a change is flagged even when the redacted form stays the same. Passwords are never read. `user.removed_from_site` is untested on multisite (Phase 10). |
+| Users | `user.registered` (self sign-up), `user.created` (by another user), `user.updated` (login, email, display name, nicename, URL), `user.deleted` (with reassignment), `user.removed_from_site`, `user.role_changed`, `user.capabilities_changed`, `user.password_changed`, `user.login`, `user.logout` | ✅ Email addresses are stored partially redacted (`j***@example.com`); a change is flagged even when the redacted form stays the same. Passwords are never read. `user.removed_from_site` is tested on multisite and recorded in that site's log. |
 | Security | `security.login_failed` (with reason, known or unknown user), `security.repeated_login_failures`, `security.password_reset_requested`, `security.password_reset`, `security.admin_created`, `security.admin_deleted`, `security.privilege_escalation`, `security.privileged_registration`, `security.rest_auth_failed` | ✅ Repeated failures: once per client IP when the threshold (5 in 15 minutes by default) is reached. Unknown usernames that cannot be valid usernames are not stored; unknown email addresses are redacted. |
-| Security (multisite) | `security.super_admin_granted`, `security.super_admin_revoked` | 🟡 Wired to core's hooks; untested until Phase 10 (needs a network). |
+| Security (multisite) | `security.super_admin_granted`, `security.super_admin_revoked` | ✅ Tested on a network (Phase 10). Recorded in the main site's log; a grant is a warning. |
 | Posts / pages | `post.created`, `post.updated`, `post.published`, `post.unpublished`, `post.trashed`, `post.restored`, `post.deleted`, `post.meta_updated`, `post.terms_changed` for posts, pages, reusable blocks, templates, template parts, global styles, navigation and custom CSS | ✅ Logged fields: title, status (draft, pending, future, private and so on), slug, author, parent, excerpt and menu order; content as size and fingerprint only. The featured image appears as `_thumbnail_id` in `post.meta_updated`. |
 | Revisions | Restoring a revision | 🟡 Logged as `post.updated` with the changed fields; no link to the revision. Revision posts themselves are not logged. |
 | Media | `media.uploaded`, `media.updated` (title, caption = excerpt, description = content fingerprint, parent), `media.trashed`, `media.restored`, `media.deleted`, `media.meta_updated` (alt text, file and edit metadata) | ✅ Metadata generated at upload is part of the upload event. Featured-image references that core strips from other posts when an attachment is deleted are not logged per post. |
@@ -200,6 +200,30 @@ Events use category `bookings` and appear on the WooCommerce screen. Booking ema
 | `bookings.status_changed`, `bookings.updated` | 🧪 Before and after for each changed field (status `warning` when cancelled) |
 | `bookings.trashed`, `bookings.deleted` | 🧪 |
 | Availability rules and resources | ❌ No documented change hooks; resources are posts, so the generic monitor may cover them |
+
+## Multisite (Phase 10, tested on a subdirectory network)
+
+| Capability | Status |
+|---|---|
+| Site-specific logs | ✅ Each site has its own `{prefix}{site}_mdwl_*` tables. Every entry and email row stores `blog_id`. |
+| Network and per-site activation | ✅ Network activation sets up every site. New sites are set up while Web Logs is network-active. Activation on a single site sets up only that site. |
+| Isolation | ✅ Screens, entry details, exports and statistics read only the current site's tables. Capabilities are per site, so a site administrator cannot open another site's Web Logs. |
+| Safe switching | ✅ Code that switches to a site without Web Logs writes nothing there (not one query). The per-request de-duplication and the discovery cache are kept per site. |
+| Network-activated plugin discovery | ✅ Network-active plugins are shown as active and network-active in each site's inventory. Monitoring can be switched off per site. |
+| `network.site_created`, `network.site_deleted` | ✅ Recorded in the main site's log, wherever they happen. A deleted site's Web Logs tables are dropped together with its other tables. |
+| Network Admin → Web Logs | ✅ Super administrators only (`manage_network_options`). Per-site counts (entries, last 24 hours, failures, emails, last event) and links to each site's own Web Logs, 50 sites per page. Shows counts only, never entry text. |
+| Actions in Network Admin | 🟡 Recorded in the main site's log: Network Admin runs in the main site's context. |
+| Site archived, spammed, deactivated or made public | ❌ Not recorded yet |
+| Network deactivation and uninstall | ✅ Scheduled jobs are cleared on every site and data is kept. Uninstall deletes only the data of sites that opted in. |
+
+## Malware scanner (Section 23, in progress)
+
+| Events | Status |
+|---|---|
+| `scanner.scan_started`, `scanner.scan_completed` (with counts), `scanner.scan_failed`, `scanner.scan_cancelled` | ✅ Section 23.1, tested |
+| `scanner.settings_changed` (changed settings only, old and new values) | ✅ Section 23.1, tested |
+| `scanner.threat_detected` (critical or high), `scanner.suspicious_file` (medium): one entry per file, for findings not seen before, with severity, threat, match type and count. Also raised by integrity findings (modified core file, changed configuration file) | ✅ Sections 23.2 and 23.3, tested |
+| Trusted, false positive, excluded, quarantined, restored, deleted | ⏳ Section 23.4 |
 
 ## Plugin's own actions (Phases 5, 9)
 
